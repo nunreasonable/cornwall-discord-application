@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "lastUpdatedUtc": "2026-11-25T22:37:23.881966730Z",
+  "lastUpdatedUtc": "2026-11-26T13:44:26.574948669Z",
   "appliedBatchIds": [
     "a4cb75e51b0c",
     "42b768c8e60a",
@@ -16,8 +16,8 @@
     "15cfcbd33a42005b",
     "15cfcc5f14802065",
     "15d74acf4f04006e",
-    "15d79967f542106f",
-    "15dca6985382007b"
+    "15d88c809880103c",
+    "15db5de407800097"
   ],
   "entries": [
     {
@@ -1345,7 +1345,7 @@
       "kills": 93,
       "deaths": 82,
       "assists": 21,
-      "battles": 3,
+      "battles": 4,
       "rank": "Merc"
     },
     {
@@ -1353,7 +1353,7 @@
       "kills": 161,
       "deaths": 165,
       "assists": 48,
-      "battles": 3,
+      "battles": 2,
       "rank": "Fencible"
     },
     {
@@ -1399,41 +1399,41 @@
     {
       "username": "jubileulandia",
       "kills": 56,
-      "deaths": 46,
+      "deaths": 37,
       "assists": 6,
-      "battles": 1,
+      "battles": 0,
       "rank": ""
     },
     {
       "username": "oofg4mes_YT",
       "kills": 36,
-      "deaths": 37,
+      "deaths": 0,
       "assists": 8,
-      "battles": 1,
+      "battles": 0,
       "rank": ""
     },
     {
       "username": "caio13ry",
       "kills": 8,
-      "deaths": 48,
+      "deaths": 0,
       "assists": 7,
-      "battles": 1,
+      "battles": 0,
       "rank": ""
     },
     {
       "username": "Mateusdhseshd",
       "kills": 31,
-      "deaths": 26,
+      "deaths": 0,
       "assists": 5,
-      "battles": 1,
+      "battles": 0,
       "rank": ""
     },
     {
       "username": "oucra333",
       "kills": 54,
-      "deaths": 59,
+      "deaths": 0,
       "assists": 21,
-      "battles": 1,
+      "battles": 0,
       "rank": ""
     }
   ],
