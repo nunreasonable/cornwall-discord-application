@@ -126,6 +126,22 @@ impl LogBuffer {
     pub fn total_seen(&self) -> u64 {
         self.lock().total_seen
     }
+
+    /// As linhas que chegaram depois de `mark` (um `total_seen` antigo), da
+    /// mais antiga para a mais nova, o novo `mark` e quantas ja tinham saido
+    /// do buffer antes de serem lidas.
+    pub fn since(&self, mark: u64) -> (Vec<LogLine>, u64, u64) {
+        let inner = self.lock();
+        let new = inner.total_seen.saturating_sub(mark);
+        let kept = new.min(inner.lines.len() as u64);
+        let lines = inner
+            .lines
+            .iter()
+            .skip(inner.lines.len() - kept as usize)
+            .cloned()
+            .collect();
+        (lines, inner.total_seen, new - kept)
+    }
 }
 
 /// Faz cada evento do `tracing` cair tambem no buffer. No C# isto era um tee

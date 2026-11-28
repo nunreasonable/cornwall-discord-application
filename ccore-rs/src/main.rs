@@ -10,6 +10,7 @@ mod embeds;
 mod enlistment;
 mod events;
 mod http;
+mod live_log;
 mod llm;
 #[cfg(ccore_local)]
 mod local;
@@ -147,6 +148,7 @@ async fn main() -> Result<(), Error> {
                 }
 
                 terminal::start(ctx.http.clone(), llm.clone());
+                live_log::spawn(ctx.http.clone(), &data_config, logs.clone());
 
                 let dm_limiter = Arc::new(dm::DmLimiter::default());
 

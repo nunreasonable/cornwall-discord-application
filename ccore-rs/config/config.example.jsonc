@@ -11,6 +11,10 @@
     "defaultGameLink": null,
     // Canais do alistamento. Sem o de logs ou o de boas-vindas, o anuncio e pulado.
     "enlistLogChannelId": null,
+    // Log ao vivo: as linhas novas vao para este canal a cada liveLogMinutes
+    // (padrao 5). Sem linha nova, nada e enviado.
+    "liveLogChannelId": null,
+    "liveLogMinutes": 5,
     "enlistWelcomeChannelId": null,
     // Cargos que todo alistado recebe.
     "enlistTargetRoleIds": [],

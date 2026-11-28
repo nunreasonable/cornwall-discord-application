@@ -19,6 +19,9 @@ pub struct Config {
     /// Link que vai no texto da DM do /dmdeployment, para o Discord mostrar o preview.
     pub default_game_link: Option<String>,
     pub enlist_log_channel_id: Option<u64>,
+    /// Canal que recebe as linhas novas do log a cada `liveLogMinutes`.
+    pub live_log_channel_id: Option<u64>,
+    pub live_log_minutes: Option<u64>,
     pub enlist_welcome_channel_id: Option<u64>,
     #[serde(default)]
     pub enlist_target_role_ids: Vec<u64>,
