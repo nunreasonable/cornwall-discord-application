@@ -235,6 +235,17 @@ pub async fn alistar_se(ctx: Context<'_>) -> Result<(), Error> {
         }
     };
 
+    if let Some(entry) = crate::regiment::blocked(check.user_id) {
+        tracing::info!(
+            "alistamento negado pela blacklist: {} tentou com a conta ROBLOX {} ({})",
+            ctx.author().id,
+            entry.username,
+            entry.roblox_id
+        );
+        reply(enlistment::blacklisted_embed(&entry, false)).await?;
+        return Ok(());
+    }
+
     if !check.is_likely_main() {
         reply(check.alt_embed()).await?;
         return Ok(());

@@ -1054,6 +1054,24 @@ pub async fn enlist(d: &Dashboard, req: &mut Req) -> Reply {
         Err(cause) => return err(400, cause),
     };
 
+    if let Some(entry) = crate::regiment::blocked(check.user_id) {
+        return ok(
+            200,
+            json!({
+                "ok": false,
+                "approved": false,
+                "reason": format!(
+                    "A conta ROBLOX {} está na blacklist regimental{}.",
+                    entry.username,
+                    entry.reason.as_deref().map(|r| format!(" (motivo: {r})")).unwrap_or_default()
+                ),
+                "accountAgeDays": check.account_age_days,
+                "friends": check.friends,
+                "badges": check.badges_display(),
+            }),
+        );
+    }
+
     // Reprovado nao e erro do chamador: a consulta funcionou e a resposta e
     // "negado". 200 para o painel mostrar os numeros que motivaram.
     if !check.is_likely_main() {

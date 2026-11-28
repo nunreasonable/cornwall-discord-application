@@ -4,7 +4,7 @@ use serenity::Mentionable;
 use crate::{
     Context, Error, embeds,
     enlistment::{self, LogDetails},
-    staff,
+    regiment, staff,
 };
 
 /// Alista um usuário (verificação ROBLOX automática + cargos + nickname + log).
@@ -48,6 +48,13 @@ pub async fn enlistuser(
         Ok(check) => check,
         Err(cause) => return fail(ctx, "Erro ao consultar ROBLOX", cause).await,
     };
+
+    // Vale ate para quem alista na mao: a blacklist vem antes de tudo.
+    if let Some(entry) = regiment::blocked(check.user_id) {
+        ctx.send(CreateReply::default().embed(enlistment::blacklisted_embed(&entry, true)))
+            .await?;
+        return Ok(());
+    }
 
     if !check.is_likely_main() {
         ctx.send(CreateReply::default().embed(check.alt_embed()))

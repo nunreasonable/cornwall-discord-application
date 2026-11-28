@@ -9,6 +9,7 @@ mod logs;
 pub mod massdm;
 mod messages;
 mod ping;
+mod regiment;
 mod robloxenlist;
 mod utility;
 
@@ -22,6 +23,9 @@ pub fn all() -> Vec<poise::Command<Data, Error>> {
         checkspreadsheetinfo::checkspreadsheetinfo(),
         enlistuser::enlistuser(),
         robloxenlist::alistar_se(),
+        regiment::blacklist(),
+        regiment::nao_receber_dm(),
+        regiment::receber_dm(),
         massdm::dmreminder(),
         massdm::dmdeployment(),
         deployment::deployment(),

@@ -16,6 +16,7 @@ mod local;
 mod log_buffer;
 mod paginate;
 mod random;
+mod regiment;
 mod reply;
 mod repost;
 mod sheet;

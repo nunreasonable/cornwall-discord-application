@@ -1,0 +1,147 @@
+//! Listas do regimento em data/regiment.json: contas ROBLOX que nao podem se
+//! alistar e quem pediu para nao receber DM do bot. Arquivo pequeno, lido uma
+//! vez e gravado inteiro a cada mudanca.
+
+use std::{
+    path::Path,
+    sync::{Mutex, MutexGuard, OnceLock},
+};
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use tracing::{error, warn};
+
+const PATH: &str = "data/regiment.json";
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct File {
+    roblox_blacklist: Vec<Blocked>,
+    dm_opt_out: Vec<u64>,
+}
+
+/// Uma conta barrada. Vale o id: o username do ROBLOX pode mudar.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Blocked {
+    pub roblox_id: u64,
+    pub username: String,
+    pub reason: Option<String>,
+    pub added_by: u64,
+    pub added_at: DateTime<Utc>,
+}
+
+static STATE: OnceLock<Mutex<File>> = OnceLock::new();
+
+fn lock() -> MutexGuard<'static, File> {
+    STATE
+        .get_or_init(|| Mutex::new(read()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+fn read() -> File {
+    let text = match std::fs::read_to_string(PATH) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return File::default(),
+        Err(e) => {
+            error!("nao consegui ler {PATH}: {e}");
+            return File::default();
+        }
+    };
+    serde_json::from_str(&text).unwrap_or_else(|e| {
+        // Guarda o arquivo ruim antes que a proxima gravacao passe por cima.
+        let copy = format!("{PATH}.bad-{}", Utc::now().format("%Y%m%d-%H%M%S"));
+        let _ = std::fs::copy(PATH, &copy);
+        error!("{PATH} invalido ({e}); copia em {copy}, comecando vazio");
+        File::default()
+    })
+}
+
+fn save(file: &File) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(file).map_err(|e| e.to_string())?;
+    if let Some(dir) = Path::new(PATH).parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let tmp = format!("{PATH}.tmp");
+    std::fs::write(&tmp, text)
+        .and_then(|()| std::fs::rename(&tmp, PATH))
+        .map_err(|e| {
+            warn!("nao consegui gravar {PATH}: {e}");
+            format!("Não consegui gravar a lista: {e}")
+        })
+}
+
+// ------------------------------------------------------------------
+// Blacklist de alistamento
+// ------------------------------------------------------------------
+
+pub fn blocked(roblox_id: u64) -> Option<Blocked> {
+    lock()
+        .roblox_blacklist
+        .iter()
+        .find(|b| b.roblox_id == roblox_id)
+        .cloned()
+}
+
+pub fn blocked_list() -> Vec<Blocked> {
+    lock().roblox_blacklist.clone()
+}
+
+/// Ok(false) quando a conta ja estava na lista (o motivo e atualizado).
+pub fn block(entry: Blocked) -> Result<bool, String> {
+    let mut file = lock();
+    let added = match file
+        .roblox_blacklist
+        .iter_mut()
+        .find(|b| b.roblox_id == entry.roblox_id)
+    {
+        Some(old) => {
+            *old = entry;
+            false
+        }
+        None => {
+            file.roblox_blacklist.push(entry);
+            true
+        }
+    };
+    save(&file)?;
+    Ok(added)
+}
+
+/// Tira pelo id ou pelo username guardado (sem diferenciar maiusculas).
+pub fn unblock(roblox_id: Option<u64>, username: &str) -> Result<Option<Blocked>, String> {
+    let mut file = lock();
+    let Some(i) = file.roblox_blacklist.iter().position(|b| {
+        Some(b.roblox_id) == roblox_id || b.username.eq_ignore_ascii_case(username.trim())
+    }) else {
+        return Ok(None);
+    };
+    let removed = file.roblox_blacklist.remove(i);
+    save(&file)?;
+    Ok(Some(removed))
+}
+
+// ------------------------------------------------------------------
+// Quem nao quer DM
+// ------------------------------------------------------------------
+
+pub fn dm_opted_out(user_id: u64) -> bool {
+    lock().dm_opt_out.contains(&user_id)
+}
+
+/// Ok(false) quando ja estava como pedido.
+pub fn set_dm_opt_out(user_id: u64, opted_out: bool) -> Result<bool, String> {
+    let mut file = lock();
+    let present = file.dm_opt_out.contains(&user_id);
+    if present == opted_out {
+        return Ok(false);
+    }
+    if opted_out {
+        file.dm_opt_out.push(user_id);
+    } else {
+        file.dm_opt_out.retain(|&id| id != user_id);
+    }
+    save(&file)?;
+    Ok(true)
+}

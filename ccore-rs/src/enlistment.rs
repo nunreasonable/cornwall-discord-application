@@ -52,6 +52,29 @@ impl RobloxCheck {
     }
 }
 
+/// Recusa de conta na blacklist regimental. O motivo so aparece para a staff.
+pub fn blacklisted_embed(entry: &crate::regiment::Blocked, staff: bool) -> serenity::CreateEmbed {
+    if !staff {
+        return embeds::error(
+            "Alistamento negado",
+            "Esta conta ROBLOX não pode se alistar no regimento. Se achar que é engano, fale com a staff.",
+        );
+    }
+    let mut embed = embeds::error(
+        "Alistamento negado - Conta na blacklist regimental",
+        format!(
+            "A conta ROBLOX **{}** (`{}`) está na blacklist do regimento.",
+            entry.username, entry.roblox_id
+        ),
+    )
+    .field("Adicionada por", format!("<@{}>", entry.added_by), true)
+    .field("Em", format!("<t:{}:d>", entry.added_at.timestamp()), true);
+    if let Some(reason) = &entry.reason {
+        embed = embed.field("Motivo", truncate(reason, 1000), false);
+    }
+    embed.field("Para liberar", "`/blacklist remover`", false)
+}
+
 #[derive(Deserialize)]
 struct Lookup {
     data: Vec<LookupUser>,
@@ -60,6 +83,7 @@ struct Lookup {
 #[derive(Deserialize)]
 struct LookupUser {
     id: u64,
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -77,9 +101,8 @@ struct Badges {
     data: Vec<IgnoredAny>,
 }
 
-/// O Err e a frase pronta para o usuario. Conta reprovada como alt NAO e Err:
-/// a consulta funcionou, quem decide e `is_likely_main`.
-pub async fn verify_roblox(http: &Client, username: &str) -> Result<RobloxCheck, String> {
+/// Id e nome exato de uma conta ROBLOX. O Err e a frase pronta para o usuario.
+pub async fn roblox_lookup(http: &Client, username: &str) -> Result<(u64, String), String> {
     let username = username.trim();
     if username.is_empty() {
         return Err("O username fornecido está vazio.".to_owned());
@@ -97,11 +120,18 @@ pub async fn verify_roblox(http: &Client, username: &str) -> Result<RobloxCheck,
         .await
         .map_err(describe)?;
 
-    let user_id = lookup
+    let user = lookup
         .data
-        .first()
-        .ok_or("Nenhuma conta ROBLOX foi encontrada com o nome informado.")?
-        .id;
+        .into_iter()
+        .next()
+        .ok_or("Nenhuma conta ROBLOX foi encontrada com o nome informado.")?;
+    Ok((user.id, user.name))
+}
+
+/// O Err e a frase pronta para o usuario. Conta reprovada como alt NAO e Err:
+/// a consulta funcionou, quem decide e `is_likely_main`.
+pub async fn verify_roblox(http: &Client, username: &str) -> Result<RobloxCheck, String> {
+    let (user_id, _) = roblox_lookup(http, username).await?;
 
     let info: UserInfo = get_json(
         http,

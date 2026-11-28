@@ -96,6 +96,8 @@ pub async fn resolve(
 /// Por que uma DM nao chegou, agrupado no relatorio final.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FailKind {
+    /// Pediu com /nao-receber-dm: nem se tenta.
+    OptedOut,
     DmsClosed,
     RateLimited,
     NotFound,
@@ -105,6 +107,7 @@ pub enum FailKind {
 impl FailKind {
     fn label(self) -> &'static str {
         match self {
+            Self::OptedOut => "Pediram para não receber DM (/nao-receber-dm)",
             Self::DmsClosed => "DMs desligadas para este servidor ou bot bloqueado",
             Self::RateLimited => "Rate limit do Discord (o envio parou aqui)",
             Self::NotFound => "Usuário ou membro não encontrado",
@@ -161,10 +164,22 @@ pub async fn send_tracked(
     };
     let mut streak = 0;
 
-    for (i, member) in members.iter().enumerate() {
-        if i > 0 {
+    let mut attempted = 0;
+    for member in members {
+        if crate::regiment::dm_opted_out(member.user.id.get()) {
+            result.failed += 1;
+            result.failures.push(Failure {
+                name: member.display_name().to_owned(),
+                kind: FailKind::OptedOut,
+                detail: String::new(),
+            });
+            progress(result.sent, result.failed);
+            continue;
+        }
+        if attempted > 0 {
             tokio::time::sleep(SPACING).await;
         }
+        attempted += 1;
         if cancel.load(Ordering::Relaxed) {
             result.cancelled = true;
             break;
@@ -253,7 +268,9 @@ pub fn report_embed(
         ("Envio cancelado", serenity::Colour::LIGHT_GREY)
     } else if result.sent == 0 && result.total > 0 {
         ("Ninguém recebeu", serenity::Colour::RED)
-    } else if result.aborted.is_some() || result.failed > 0 {
+    } else if result.aborted.is_some()
+        || result.failures.iter().any(|f| f.kind != FailKind::OptedOut)
+    {
         ("Envio concluído com falhas", serenity::Colour::ORANGE)
     } else {
         ("Envio concluído", serenity::Colour::DARK_GREEN)
