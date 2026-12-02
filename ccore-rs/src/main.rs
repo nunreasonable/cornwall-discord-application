@@ -1,6 +1,7 @@
 mod abuse;
 mod audit;
 mod blacklist;
+mod british_army;
 mod commands;
 mod config;
 mod dashboard;

@@ -91,22 +91,29 @@ impl MessageStore {
         self.minimum
     }
 
-    /// Descarta da memoria o que passou da retencao. Nao apaga nada do Discord.
-    /// As mais antigas estao sempre na frente.
+    /// Descarta da memoria o que passou da retencao, mas nunca abaixo do
+    /// minimo para repostar: num canal parado, as ultimas mensagens ficam para
+    /// o repost continuar funcionando. Nao apaga nada do Discord. As mais
+    /// antigas estao sempre na frente.
     fn prune(&self) {
         let mut messages = self.lock();
         let before = messages.len();
-        while messages
-            .front()
-            .is_some_and(|m| m.at.elapsed() >= self.retention)
+        while messages.len() > self.minimum
+            && messages
+                .front()
+                .is_some_and(|m| m.at.elapsed() >= self.retention)
         {
             messages.pop_front();
         }
-        info!(
-            "limpeza do repost: {} mensagem(ns) antiga(s) removida(s), {} na fila",
-            before - messages.len(),
-            messages.len()
-        );
+        let removed = before - messages.len();
+        // So vira linha de log quando tirou alguma coisa: o "0 removidas" de
+        // hora em hora so enchia o log ao vivo.
+        if removed > 0 {
+            info!(
+                "limpeza do repost: {removed} mensagem(ns) antiga(s) removida(s), {} na fila",
+                messages.len()
+            );
+        }
     }
 
     /// Reenvia uma mensagem ao acaso, exatamente como foi escrita.

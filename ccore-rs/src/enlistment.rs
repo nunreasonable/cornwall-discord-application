@@ -24,12 +24,23 @@ pub struct RobloxCheck {
     pub friends: u32,
     /// None quando a API de badges falhou. Badge e bonus, nunca bloqueia.
     pub badges: Option<usize>,
+    /// Patente no grupo British Army; Err quando a consulta falhou. So
+    /// informa, nunca bloqueia.
+    pub army: Result<Option<crate::british_army::GroupRank>, String>,
 }
 
 impl RobloxCheck {
     /// So idade e amigos decidem se e alt.
     pub fn is_likely_main(&self) -> bool {
         self.account_age_days >= MIN_ACCOUNT_AGE_DAYS && self.friends >= MIN_FRIENDS
+    }
+
+    pub fn army_display(&self) -> String {
+        match &self.army {
+            Ok(Some(r)) => r.name.clone(),
+            Ok(None) => "Fora do grupo".to_owned(),
+            Err(_) => "Indisponível".to_owned(),
+        }
     }
 
     pub fn badges_display(&self) -> String {
@@ -151,12 +162,14 @@ pub async fn verify_roblox(http: &Client, username: &str) -> Result<RobloxCheck,
     .await?;
 
     let badges = fetch_badges(http, user_id).await;
+    let army = crate::british_army::rank_of(http, user_id).await;
 
     Ok(RobloxCheck {
         user_id,
         account_age_days: (Utc::now() - created.to_utc()).num_days(),
         friends: friends.count,
         badges,
+        army,
     })
 }
 
@@ -410,7 +423,8 @@ pub fn log_embed(
         .field("Executor", details.executor, true)
         .field("Alistado", target.mention().to_string(), true)
         .field("Nome no ROBLOX", details.roblox_name, true)
-        .field("ROBLOX ID", check.user_id.to_string(), true);
+        .field("ROBLOX ID", check.user_id.to_string(), true)
+        .field("British Army", check.army_display(), true);
 
     for (name, value) in details.extra_fields {
         let value = if value.trim().is_empty() {
@@ -515,6 +529,7 @@ mod tests {
             account_age_days: days,
             friends,
             badges: None,
+            army: Ok(None),
         }
     }
 
