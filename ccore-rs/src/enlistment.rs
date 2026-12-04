@@ -20,6 +20,8 @@ const MAX_NICK_CHARS: usize = 32;
 
 pub struct RobloxCheck {
     pub user_id: u64,
+    /// Nome exato, como o ROBLOX devolve.
+    pub username: String,
     pub account_age_days: i64,
     pub friends: u32,
     /// None quando a API de badges falhou. Badge e bonus, nunca bloqueia.
@@ -142,7 +144,7 @@ pub async fn roblox_lookup(http: &Client, username: &str) -> Result<(u64, String
 /// O Err e a frase pronta para o usuario. Conta reprovada como alt NAO e Err:
 /// a consulta funcionou, quem decide e `is_likely_main`.
 pub async fn verify_roblox(http: &Client, username: &str) -> Result<RobloxCheck, String> {
-    let (user_id, _) = roblox_lookup(http, username).await?;
+    let (user_id, username) = roblox_lookup(http, username).await?;
 
     let info: UserInfo = get_json(
         http,
@@ -166,6 +168,7 @@ pub async fn verify_roblox(http: &Client, username: &str) -> Result<RobloxCheck,
 
     Ok(RobloxCheck {
         user_id,
+        username,
         account_age_days: (Utc::now() - created.to_utc()).num_days(),
         friends: friends.count,
         badges,
@@ -526,6 +529,7 @@ mod tests {
     fn check(days: i64, friends: u32) -> RobloxCheck {
         RobloxCheck {
             user_id: 1,
+            username: "teste".to_owned(),
             account_age_days: days,
             friends,
             badges: None,

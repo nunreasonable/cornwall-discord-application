@@ -21,6 +21,7 @@ mod random;
 mod regiment;
 mod reply;
 mod repost;
+mod roblox_info;
 mod sheet;
 mod staff;
 mod status;

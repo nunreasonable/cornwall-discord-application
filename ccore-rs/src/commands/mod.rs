@@ -1,6 +1,7 @@
 mod ai;
 mod army;
 mod audit;
+mod checkaccounts;
 mod checkspreadsheetinfo;
 mod dashboardlink;
 mod deployment;
@@ -24,6 +25,7 @@ pub fn all() -> Vec<poise::Command<Data, Error>> {
         checkspreadsheetinfo::checkspreadsheetinfo(),
         enlistuser::enlistuser(),
         robloxenlist::alistar_se(),
+        checkaccounts::checar_contas(),
         regiment::blacklist(),
         army::exercito(),
         regiment::nao_receber_dm(),
