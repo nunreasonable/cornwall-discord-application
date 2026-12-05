@@ -1,0 +1,999 @@
+{
+  "batches": [
+    {
+      "batchId": "15e049142d4200aa",
+      "createdUtc": "2026-11-28T20:53:16.085729444Z",
+      "submittedByUserId": 832664540075655178,
+      "submittedByUsername": "funkynoah",
+      "entries": [
+        {
+          "username": "MaximusOdebrecht",
+          "kills": 76,
+          "deaths": 37,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "loi980gt",
+          "kills": 67,
+          "deaths": 41,
+          "assists": 10,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "RafaOdebrecht",
+          "kills": 67,
+          "deaths": 64,
+          "assists": 10,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Brunoalexandrino",
+          "kills": 65,
+          "deaths": 50,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "DerpySargeant",
+          "kills": 65,
+          "deaths": 50,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Mr_Redd3",
+          "kills": 65,
+          "deaths": 63,
+          "assists": 4,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "JMGBC_555",
+          "kills": 65,
+          "deaths": 71,
+          "assists": 4,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "FelipeiroOdebrecht",
+          "kills": 58,
+          "deaths": 59,
+          "assists": 3,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "BRLENDAa",
+          "kills": 58,
+          "deaths": 71,
+          "assists": 2,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "lipao000",
+          "kills": 58,
+          "deaths": 71,
+          "assists": 2,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "GabrieelSC",
+          "kills": 57,
+          "deaths": 35,
+          "assists": 6,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "rosbife_fimos",
+          "kills": 54,
+          "deaths": 36,
+          "assists": 4,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "diogo_eduardo101",
+          "kills": 52,
+          "deaths": 51,
+          "assists": 11,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "luizgugumo431",
+          "kills": 52,
+          "deaths": 55,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "SephirothOdebrecht",
+          "kills": 51,
+          "deaths": 49,
+          "assists": 2,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "gabe_28q",
+          "kills": 49,
+          "deaths": 43,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "1golina47",
+          "kills": 49,
+          "deaths": 61,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "WesterWaltz",
+          "kills": 48,
+          "deaths": 63,
+          "assists": 9,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "sem_indentidadee",
+          "kills": 47,
+          "deaths": 60,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "NoahOdebrecht",
+          "kills": 45,
+          "deaths": 36,
+          "assists": 4,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "shadowbbonnie12352",
+          "kills": 40,
+          "deaths": 45,
+          "assists": 0,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "sharles1231",
+          "kills": 40,
+          "deaths": 70,
+          "assists": 0,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Miiiguelll005",
+          "kills": 39,
+          "deaths": 62,
+          "assists": 9,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "offg4mes_YT",
+          "kills": 37,
+          "deaths": 70,
+          "assists": 9,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "XequeOdebrecht",
+          "kills": 7,
+          "deaths": 34,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        }
+      ],
+      "rawLines": [
+        "MaximusOdebrecht 76 37 8",
+        "loi980gt 67 41 10",
+        "RafaOdebrecht 67 64 10",
+        "Brunoalexandrino 65 50 1",
+        "DerpySargeant 65 50 1",
+        "Mr_Redd3 65 63 4",
+        "JMGBC_555 65 71 4",
+        "FelipeiroOdebrecht 58 59 3",
+        "BRLENDAa 58 71 2",
+        "lipao000 58 71 2",
+        "GabrieelSC 57 35 6",
+        "rosbife_fimos 54 36 4",
+        "diogo_eduardo101 52 51 11",
+        "luizgugumo431 52 55 1",
+        "SephirothOdebrecht 51 49 2",
+        "gabe_28q 49 43 5",
+        "1golina47 49 61 8",
+        "WesterWaltz 48 63 9",
+        "sem_indentidadee 47 60 5",
+        "NoahOdebrecht 45 36 4",
+        "shadowbbonnie12352 40 45 0",
+        "sharles1231 40 70 0",
+        "Miiiguelll005 39 62 9",
+        "offg4mes_YT 37 70 9",
+        "XequeOdebrecht 7 34 1"
+      ]
+    },
+    {
+      "batchId": "15e083d531c40051",
+      "createdUtc": "2026-11-29T01:09:58.250429291Z",
+      "submittedByUserId": 832664540075655178,
+      "submittedByUsername": "funkynoah",
+      "entries": [
+        {
+          "username": "RafaOdebrecht",
+          "kills": 47,
+          "deaths": 43,
+          "assists": 12,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "BRLENDAa",
+          "kills": 40,
+          "deaths": 30,
+          "assists": 7,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "XequeOdebrecht",
+          "kills": 24,
+          "deaths": 26,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "edugameroficial14",
+          "kills": 6,
+          "deaths": 19,
+          "assists": 0,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "NoahOdebrecht",
+          "kills": 33,
+          "deaths": 35,
+          "assists": 3,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "dinistv22",
+          "kills": 37,
+          "deaths": 51,
+          "assists": 6,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "oofg4mes_YT",
+          "kills": 20,
+          "deaths": 36,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "diogo_eduardo101",
+          "kills": 44,
+          "deaths": 28,
+          "assists": 14,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "loi980gt",
+          "kills": 65,
+          "deaths": 44,
+          "assists": 24,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "luqinhas_kidbatata",
+          "kills": 39,
+          "deaths": 35,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "oucra333",
+          "kills": 44,
+          "deaths": 35,
+          "assists": 14,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Mateusdhseshd",
+          "kills": 27,
+          "deaths": 27,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "GabrieelSC",
+          "kills": 21,
+          "deaths": 34,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Brunoalexandrino",
+          "kills": 54,
+          "deaths": 29,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "thixx_gx",
+          "kills": 0,
+          "deaths": 0,
+          "assists": 0,
+          "battles": 1,
+          "rank": ""
+        }
+      ],
+      "rawLines": [
+        "RafaOdebrecht 47 43 12",
+        "BRLENDAa 40 30 7",
+        "XequeOdebrecht 24 26 1",
+        "edugameroficial14 6 19 0",
+        "NoahOdebrecht 33 35 3",
+        "dinistv22 37 51 6",
+        "oofg4mes_YT 20 36 1",
+        "diogo_eduardo101 44 28 14",
+        "loi980gt 65 44 24",
+        "luqinhas_kidbatata 39 35 1",
+        "oucra333 44 35 14",
+        "Mateusdhseshd 27 27 5",
+        "GabrieelSC 21 34 5",
+        "Brunoalexandrino 54 29 8",
+        "thixx_gx 0 0 0"
+      ]
+    },
+    {
+      "batchId": "15e190bc16441048",
+      "createdUtc": "2026-11-29T20:44:49.142310720Z",
+      "submittedByUserId": 832664540075655178,
+      "submittedByUsername": "funkynoah",
+      "entries": [
+        {
+          "username": "FelipeiroOdebrecht",
+          "kills": 42,
+          "deaths": 59,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "RafaOdebrecht",
+          "kills": 59,
+          "deaths": 60,
+          "assists": 12,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "thixx_gx",
+          "kills": 29,
+          "deaths": 45,
+          "assists": 14,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Miiiguell005",
+          "kills": 29,
+          "deaths": 44,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "loi980gt",
+          "kills": 71,
+          "deaths": 49,
+          "assists": 33,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "DerpySergeant",
+          "kills": 43,
+          "deaths": 64,
+          "assists": 12,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "DoverSLB",
+          "kills": 51,
+          "deaths": 48,
+          "assists": 11,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "carlosgamer54543",
+          "kills": 72,
+          "deaths": 44,
+          "assists": 9,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "oofg4mes_YT",
+          "kills": 30,
+          "deaths": 42,
+          "assists": 10,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Carlitoooz_bloxfruts",
+          "kills": 40,
+          "deaths": 48,
+          "assists": 13,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "NorphNorton1987",
+          "kills": 34,
+          "deaths": 23,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "NoahOdebrecht",
+          "kills": 50,
+          "deaths": 43,
+          "assists": 19,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "XequeOdebrecht",
+          "kills": 21,
+          "deaths": 47,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "WesterWaltz",
+          "kills": 52,
+          "deaths": 41,
+          "assists": 13,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "AkanaOdebrecht",
+          "kills": 51,
+          "deaths": 38,
+          "assists": 12,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "rosbife_fimos",
+          "kills": 58,
+          "deaths": 56,
+          "assists": 7,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "lipao000",
+          "kills": 41,
+          "deaths": 38,
+          "assists": 7,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "sharles1231",
+          "kills": 36,
+          "deaths": 33,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "marcelollaa",
+          "kills": 69,
+          "deaths": 45,
+          "assists": 17,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Brunoalexandrino",
+          "kills": 50,
+          "deaths": 33,
+          "assists": 4,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "luizgugumo431",
+          "kills": 24,
+          "deaths": 45,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "tereu01",
+          "kills": 42,
+          "deaths": 45,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "dinistv22",
+          "kills": 49,
+          "deaths": 60,
+          "assists": 9,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Mr_Redd3",
+          "kills": 43,
+          "deaths": 47,
+          "assists": 16,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "BRLENDAa",
+          "kills": 27,
+          "deaths": 33,
+          "assists": 11,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "IIlIlIlllIIlIIlIll",
+          "kills": 0,
+          "deaths": 0,
+          "assists": 0,
+          "battles": 1,
+          "rank": ""
+        }
+      ],
+      "rawLines": [
+        "FelipeiroOdebrecht 42 59 1",
+        "RafaOdebrecht 59 60 12",
+        "thixx_gx 29 45 14",
+        "Miiiguell005 29 44 8",
+        "loi980gt 71 49 33",
+        "DerpySergeant 43 64 12",
+        "DoverSLB 51 48 11",
+        "carlosgamer54543 72 44 9",
+        "oofg4mes_YT 30 42 10",
+        "Carlitoooz_bloxfruts 40 48 13",
+        "NorphNorton1987 34 23 8",
+        "NoahOdebrecht 50 43 19",
+        "XequeOdebrecht 21 47 5",
+        "WesterWaltz 52 41 13",
+        "AkanaOdebrecht 51 38 12",
+        "rosbife_fimos 58 56 7",
+        "lipao000 41 38 7",
+        "sharles1231 36 33 5",
+        "marcelollaa 69 45 17",
+        "Brunoalexandrino 50 33 4",
+        "luizgugumo431 24 45 1",
+        "tereu01 42 45 8",
+        "dinistv22 49 60 9",
+        "Mr_Redd3 43 47 16",
+        "BRLENDAa 27 33 11",
+        "IIlIlIlllIIlIIlIll 0 0 0"
+      ]
+    },
+    {
+      "batchId": "15e6f3ab7cc4205b",
+      "createdUtc": "2026-12-04T01:09:28.802550071Z",
+      "submittedByUserId": 832664540075655178,
+      "submittedByUsername": "funkynoah",
+      "entries": [
+        {
+          "username": "NoahOdebrecht",
+          "kills": 40,
+          "deaths": 53,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "RafaOdebrecht",
+          "kills": 31,
+          "deaths": 32,
+          "assists": 13,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "oucra333",
+          "kills": 25,
+          "deaths": 38,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "jubileulandia",
+          "kills": 28,
+          "deaths": 37,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "luizgugumo431",
+          "kills": 16,
+          "deaths": 34,
+          "assists": 6,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "oofg4mes_YT",
+          "kills": 32,
+          "deaths": 53,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Brunoalexandrino",
+          "kills": 46,
+          "deaths": 33,
+          "assists": 2,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Doguimcaramelo123",
+          "kills": 27,
+          "deaths": 42,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Mateusdhseshd",
+          "kills": 34,
+          "deaths": 47,
+          "assists": 7,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "DerpySergeant",
+          "kills": 33,
+          "deaths": 56,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "diogo_eduardo101",
+          "kills": 55,
+          "deaths": 43,
+          "assists": 15,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "caio13ry",
+          "kills": 7,
+          "deaths": 34,
+          "assists": 0,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "adrianbezzeara",
+          "kills": 47,
+          "deaths": 27,
+          "assists": 10,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "000_BRLENDA",
+          "kills": 46,
+          "deaths": 56,
+          "assists": 3,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "WalkerOdebrecht",
+          "kills": 65,
+          "deaths": 59,
+          "assists": 17,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "adam_it17",
+          "kills": 5,
+          "deaths": 36,
+          "assists": 0,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Miiiguell005",
+          "kills": 24,
+          "deaths": 46,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "FelipeiroOdebrecht",
+          "kills": 33,
+          "deaths": 57,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Mr_Redd3",
+          "kills": 42,
+          "deaths": 47,
+          "assists": 15,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "XequeOdebrecht",
+          "kills": 22,
+          "deaths": 35,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "luqinhas_kidbatata",
+          "kills": 59,
+          "deaths": 50,
+          "assists": 6,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "MeChameDeIsa",
+          "kills": 38,
+          "deaths": 36,
+          "assists": 13,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "rosbife_fimos",
+          "kills": 55,
+          "deaths": 38,
+          "assists": 12,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "matheus89552",
+          "kills": 59,
+          "deaths": 54,
+          "assists": 18,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "IIlIlIlllIIlIIlIll",
+          "kills": 16,
+          "deaths": 17,
+          "assists": 7,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Flam0ngo101",
+          "kills": 4,
+          "deaths": 7,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        }
+      ],
+      "rawLines": [
+        "NoahOdebrecht 40 53 8",
+        "RafaOdebrecht 31 32 13",
+        "oucra333 25 38 5",
+        "jubileulandia 28 37 1",
+        "luizgugumo431 16 34 6",
+        "oofg4mes_YT 32 53 5",
+        "Brunoalexandrino 46 33 2",
+        "Doguimcaramelo123 27 42 5",
+        "Mateusdhseshd 34 47 7",
+        "DerpySergeant 33 56 5",
+        "diogo_eduardo101 55 43 15",
+        "caio13ry 7 34 0",
+        "adrianbezzeara 47 27 10",
+        "000_BRLENDA 46 56 3",
+        "WalkerOdebrecht 65 59 17",
+        "adam_it17 5 36 0",
+        "Miiiguell005 24 46 8",
+        "FelipeiroOdebrecht 33 57 1",
+        "Mr_Redd3 42 47 15",
+        "XequeOdebrecht 22 35 1",
+        "luqinhas_kidbatata 59 50 6",
+        "MeChameDeIsa 38 36 13",
+        "rosbife_fimos 55 38 12",
+        "matheus89552 59 54 18",
+        "IIlIlIlllIIlIIlIll 16 17 7",
+        "Flam0ngo101 4 7 1"
+      ]
+    },
+    {
+      "batchId": "15e8b39fc5401028",
+      "createdUtc": "2026-12-05T09:46:37.236582678Z",
+      "submittedByUserId": 1402027244645519371,
+      "submittedByUsername": "sopsop.daeese",
+      "entries": [
+        {
+          "username": "oucra333",
+          "kills": 54,
+          "deaths": 41,
+          "assists": 18,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "gabe_28q",
+          "kills": 40,
+          "deaths": 28,
+          "assists": 11,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "FelipeiroOdebrecht",
+          "kills": 49,
+          "deaths": 32,
+          "assists": 10,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "oofg4mes_YT",
+          "kills": 32,
+          "deaths": 41,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Felipekvsc",
+          "kills": 29,
+          "deaths": 37,
+          "assists": 16,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "BRLENDAa",
+          "kills": 46,
+          "deaths": 33,
+          "assists": 12,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Brunoalexandrino",
+          "kills": 47,
+          "deaths": 30,
+          "assists": 9,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "WesterWaltz",
+          "kills": 50,
+          "deaths": 36,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "luizgugumo431",
+          "kills": 37,
+          "deaths": 28,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "XequeOdebrecht",
+          "kills": 38,
+          "deaths": 34,
+          "assists": 13,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "RafaOdebrecht",
+          "kills": 40,
+          "deaths": 36,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "GabrieelSC",
+          "kills": 34,
+          "deaths": 28,
+          "assists": 7,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Mr_Redd3",
+          "kills": 2,
+          "deaths": 2,
+          "assists": 0,
+          "battles": 1,
+          "rank": ""
+        }
+      ],
+      "rawLines": [
+        "oucra333 54 41 18",
+        "gabe_28q 40 28 11",
+        "FelipeiroOdebrecht 49 32 10",
+        "oofg4mes_YT 32 41 8",
+        "Felipekvsc 29 37 16",
+        "BRLENDAa 46 33 12",
+        "Brunoalexandrino 47 30 9",
+        "WesterWaltz 50 36 8",
+        "luizgugumo431 37 28 8",
+        "XequeOdebrecht 38 34 13",
+        "RafaOdebrecht 40 36 8",
+        "GabrieelSC 34 28 7",
+        "Mr_Redd3 2 2 0"
+      ]
+    }
+  ]
+}
