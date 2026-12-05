@@ -1,0 +1,176 @@
+{
+  "batches": [
+    {
+      "batchId": "15e8b49d3e40008a",
+      "createdUtc": "2026-12-05T09:50:56.921053381Z",
+      "submittedByUserId": 1402027244645519371,
+      "submittedByUsername": "sopsop.daeese",
+      "entries": [
+        {
+          "username": "RafaOdebrecht",
+          "kills": 58,
+          "deaths": 58,
+          "assists": 10,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "lipao000",
+          "kills": 45,
+          "deaths": 60,
+          "assists": 15,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "DaneOdebrecht",
+          "kills": 48,
+          "deaths": 48,
+          "assists": 18,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "XequeOdebrecht",
+          "kills": 27,
+          "deaths": 42,
+          "assists": 10,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "oucra333",
+          "kills": 25,
+          "deaths": 31,
+          "assists": 11,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "DvFrnkln",
+          "kills": 52,
+          "deaths": 39,
+          "assists": 14,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "oofg4mes_YT",
+          "kills": 43,
+          "deaths": 38,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Doguimcaramelo123",
+          "kills": 14,
+          "deaths": 38,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "HistorusOdebrecht",
+          "kills": 57,
+          "deaths": 62,
+          "assists": 16,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "luqinhas_kidbatata",
+          "kills": 47,
+          "deaths": 59,
+          "assists": 20,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "jubileulandia",
+          "kills": 41,
+          "deaths": 26,
+          "assists": 6,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "caio13ry",
+          "kills": 7,
+          "deaths": 35,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "DerpySergeant",
+          "kills": 33,
+          "deaths": 63,
+          "assists": 14,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Felipekvsc",
+          "kills": 40,
+          "deaths": 41,
+          "assists": 18,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "diogo_eduardo101",
+          "kills": 53,
+          "deaths": 47,
+          "assists": 16,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "DecafOdebrecht",
+          "kills": 52,
+          "deaths": 54,
+          "assists": 15,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Brunoalexandrino",
+          "kills": 0,
+          "deaths": 1,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "carlosgamer54543",
+          "kills": 20,
+          "deaths": 15,
+          "assists": 0,
+          "battles": 1,
+          "rank": ""
+        }
+      ],
+      "rawLines": [
+        "RafaOdebrecht 58 58 10",
+        "lipao000 45 60 15",
+        "DaneOdebrecht 48 48 18",
+        "XequeOdebrecht 27 42 10",
+        "oucra333 25 31 11",
+        "DvFrnkln 52 39 14",
+        "oofg4mes_YT 43 38 8",
+        "Doguimcaramelo123 14 38 5",
+        "HistorusOdebrecht 57 62 16",
+        "luqinhas_kidbatata 47 59 20",
+        "jubileulandia 41 26 6",
+        "caio13ry 7 35 1",
+        "DerpySergeant 33 63 14",
+        "Felipekvsc 40 41 18",
+        "diogo_eduardo101 53 47 16",
+        "DecafOdebrecht 52 54 15",
+        "Brunoalexandrino 0 1 1",
+        "carlosgamer54543 20 15 0"
+      ]
+    }
+  ]
+}
