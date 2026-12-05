@@ -1,0 +1,257 @@
+{
+  "batches": [
+    {
+      "batchId": "15e94a603f401014",
+      "createdUtc": "2026-12-05T20:45:15.898200358Z",
+      "submittedByUserId": 1402027244645519371,
+      "submittedByUsername": "sopsop.daeese",
+      "entries": [
+        {
+          "username": "Carlitoooz_bloxfruts",
+          "kills": 44,
+          "deaths": 38,
+          "assists": 4,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "WesterWaltz",
+          "kills": 67,
+          "deaths": 35,
+          "assists": 2,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "FelipeiroOdebrecht",
+          "kills": 51,
+          "deaths": 61,
+          "assists": 0,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "soldier65497",
+          "kills": 35,
+          "deaths": 39,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "luqinhas_kidbatata",
+          "kills": 61,
+          "deaths": 56,
+          "assists": 3,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "sem_indentidadee",
+          "kills": 35,
+          "deaths": 57,
+          "assists": 2,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "oofg4mes_YT",
+          "kills": 32,
+          "deaths": 62,
+          "assists": 3,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "NoahOdebrecht",
+          "kills": 39,
+          "deaths": 31,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "adrianbezzeara",
+          "kills": 46,
+          "deaths": 24,
+          "assists": 7,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "adam_it17",
+          "kills": 17,
+          "deaths": 58,
+          "assists": 1,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "jubileulandia",
+          "kills": 40,
+          "deaths": 39,
+          "assists": 0,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "CeboOdebrecht",
+          "kills": 66,
+          "deaths": 36,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "JMGBC_555",
+          "kills": 50,
+          "deaths": 47,
+          "assists": 4,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "XequeOdebrecht",
+          "kills": 29,
+          "deaths": 72,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "loi980gt",
+          "kills": 68,
+          "deaths": 40,
+          "assists": 10,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "DvFrnkln",
+          "kills": 53,
+          "deaths": 59,
+          "assists": 6,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Brunoalexandrino",
+          "kills": 53,
+          "deaths": 32,
+          "assists": 2,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "tg234kffl",
+          "kills": 42,
+          "deaths": 49,
+          "assists": 3,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "000_BRLENDA",
+          "kills": 58,
+          "deaths": 48,
+          "assists": 3,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "RafaOdebrecht",
+          "kills": 48,
+          "deaths": 68,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "DerpySergeant",
+          "kills": 40,
+          "deaths": 67,
+          "assists": 2,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "pxdrxb",
+          "kills": 56,
+          "deaths": 43,
+          "assists": 4,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "AkanaOdebrecht",
+          "kills": 65,
+          "deaths": 59,
+          "assists": 2,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Miiiguell005",
+          "kills": 51,
+          "deaths": 54,
+          "assists": 2,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "luizgugumo431",
+          "kills": 51,
+          "deaths": 43,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "awwnzia",
+          "kills": 42,
+          "deaths": 28,
+          "assists": 3,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Mr_Redd3",
+          "kills": 50,
+          "deaths": 70,
+          "assists": 3,
+          "battles": 1,
+          "rank": ""
+        }
+      ],
+      "rawLines": [
+        "Carlitoooz_bloxfruts 44 38 4",
+        "WesterWaltz 67 35 2",
+        "FelipeiroOdebrecht 51 61 0",
+        "soldier65497 35 39 1",
+        "luqinhas_kidbatata 61 56 3",
+        "sem_indentidadee 35 57 2",
+        "oofg4mes_YT 32 62 3",
+        "NoahOdebrecht 39 31 5",
+        "adrianbezzeara 46 24 7",
+        "adam_it17 17 58 1",
+        "jubileulandia 40 39 0",
+        "CeboOdebrecht 66 36 8",
+        "JMGBC_555 50 47 4",
+        "XequeOdebrecht 29 72 5",
+        "loi980gt 68 40 10",
+        "DvFrnkln 53 59 6",
+        "Brunoalexandrino 53 32 2",
+        "tg234kffl 42 49 3",
+        "000_BRLENDA 58 48 3",
+        "RafaOdebrecht 48 68 8",
+        "DerpySergeant 40 67 2",
+        "pxdrxb 56 43 4",
+        "AkanaOdebrecht 65 59 2",
+        "Miiiguell005 51 54 2",
+        "luizgugumo431 51 43 5",
+        "awwnzia 42 28 3",
+        "Mr_Redd3 50 70 3"
+      ]
+    }
+  ]
+}
