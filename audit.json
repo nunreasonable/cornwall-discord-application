@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "lastUpdatedUtc": "2026-12-05T09:46:54.338471631Z",
+  "lastUpdatedUtc": "2026-12-05T09:47:45.034163194Z",
   "appliedBatchIds": [
     "a4cb75e51b0c",
     "42b768c8e60a",
@@ -23,7 +23,8 @@
     "15e190bc16441048",
     "15e6f3ab7cc4205b",
     "15e8b39fc5401028",
-    "15e8b3cdfa82008e"
+    "15e8b3cdfa82008e",
+    "15e8b409530400a1"
   ],
   "entries": [
     {
@@ -60,10 +61,10 @@
     },
     {
       "username": "RafaOdebrecht",
-      "kills": 8639,
-      "deaths": 8430,
-      "assists": 2580,
-      "battles": 198,
+      "kills": 8686,
+      "deaths": 8473,
+      "assists": 2592,
+      "battles": 199,
       "rank": "Ensign"
     },
     {
@@ -124,10 +125,10 @@
     },
     {
       "username": "Brunoalexandrino",
-      "kills": 3794,
-      "deaths": 3749,
-      "assists": 789,
-      "battles": 110,
+      "kills": 3848,
+      "deaths": 3778,
+      "assists": 797,
+      "battles": 111,
       "rank": "Corporal"
     },
     {
@@ -140,10 +141,10 @@
     },
     {
       "username": "luqinhas_kidbatata",
-      "kills": 4379,
-      "deaths": 5241,
-      "assists": 961,
-      "battles": 118,
+      "kills": 4418,
+      "deaths": 5276,
+      "assists": 962,
+      "battles": 119,
       "rank": "Corporal"
     },
     {
@@ -204,10 +205,10 @@
     },
     {
       "username": "loi980gt",
-      "kills": 5786,
-      "deaths": 4326,
-      "assists": 2484,
-      "battles": 104,
+      "kills": 5851,
+      "deaths": 4370,
+      "assists": 2508,
+      "battles": 105,
       "rank": "Corporal"
     },
     {
@@ -252,10 +253,10 @@
     },
     {
       "username": "XequeOdebrecht",
-      "kills": 1992,
-      "deaths": 2581,
-      "assists": 694,
-      "battles": 65,
+      "kills": 2016,
+      "deaths": 2607,
+      "assists": 695,
+      "battles": 66,
       "rank": "Quartermaster-Serjeant"
     },
     {
@@ -404,10 +405,10 @@
     },
     {
       "username": "NoahOdebrecht",
-      "kills": 3962,
-      "deaths": 3777,
-      "assists": 1436,
-      "battles": 87,
+      "kills": 3995,
+      "deaths": 3812,
+      "assists": 1439,
+      "battles": 88,
       "rank": "Quartermaster-Serjeant"
     },
     {
@@ -420,10 +421,10 @@
     },
     {
       "username": "GabrieelSC",
-      "kills": 2691,
-      "deaths": 2730,
-      "assists": 1047,
-      "battles": 81,
+      "kills": 2712,
+      "deaths": 2764,
+      "assists": 1052,
+      "battles": 82,
       "rank": "Corporal"
     },
     {
@@ -596,10 +597,10 @@
     },
     {
       "username": "diogo_eduardo101",
-      "kills": 743,
-      "deaths": 627,
-      "assists": 188,
-      "battles": 17,
+      "kills": 787,
+      "deaths": 655,
+      "assists": 202,
+      "battles": 18,
       "rank": "Kingsman"
     },
     {
@@ -1020,10 +1021,10 @@
     },
     {
       "username": "dinistv22",
-      "kills": 836,
-      "deaths": 1089,
-      "assists": 350,
-      "battles": 24,
+      "kills": 873,
+      "deaths": 1140,
+      "assists": 356,
+      "battles": 25,
       "rank": "Kingsman"
     },
     {
@@ -1108,10 +1109,10 @@
     },
     {
       "username": "edugameroficial14",
-      "kills": 81,
-      "deaths": 161,
+      "kills": 87,
+      "deaths": 180,
       "assists": 6,
-      "battles": 5,
+      "battles": 6,
       "rank": "Regular"
     },
     {
@@ -1348,10 +1349,10 @@
     },
     {
       "username": "BRLENDAa",
-      "kills": 561,
-      "deaths": 570,
-      "assists": 114,
-      "battles": 8,
+      "kills": 601,
+      "deaths": 600,
+      "assists": 121,
+      "battles": 9,
       "rank": "Fencible"
     },
     {
@@ -1404,10 +1405,10 @@
     },
     {
       "username": "oofg4mes_YT",
-      "kills": 264,
-      "deaths": 172,
-      "assists": 56,
-      "battles": 4,
+      "kills": 284,
+      "deaths": 208,
+      "assists": 57,
+      "battles": 5,
       "rank": ""
     },
     {
@@ -1420,18 +1421,18 @@
     },
     {
       "username": "Mateusdhseshd",
-      "kills": 153,
-      "deaths": 74,
-      "assists": 29,
-      "battles": 2,
+      "kills": 180,
+      "deaths": 101,
+      "assists": 34,
+      "battles": 3,
       "rank": ""
     },
     {
       "username": "oucra333",
-      "kills": 300,
-      "deaths": 114,
-      "assists": 95,
-      "battles": 3,
+      "kills": 344,
+      "deaths": 149,
+      "assists": 109,
+      "battles": 4,
       "rank": ""
     },
     {
@@ -1471,7 +1472,7 @@
       "kills": 58,
       "deaths": 45,
       "assists": 28,
-      "battles": 2,
+      "battles": 3,
       "rank": ""
     },
     {
