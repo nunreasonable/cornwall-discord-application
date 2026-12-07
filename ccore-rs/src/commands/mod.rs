@@ -13,6 +13,7 @@ mod messages;
 mod ping;
 mod regiment;
 mod robloxenlist;
+mod tts;
 mod utility;
 
 use crate::{Data, Error};
@@ -30,6 +31,9 @@ pub fn all() -> Vec<poise::Command<Data, Error>> {
         army::exercito(),
         regiment::nao_receber_dm(),
         regiment::receber_dm(),
+        tts::tts(),
+        tts::parar_tts(),
+        tts::ignorar_tts(),
         massdm::dmreminder(),
         massdm::dmdeployment(),
         deployment::deployment(),

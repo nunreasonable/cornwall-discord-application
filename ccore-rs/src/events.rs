@@ -10,6 +10,12 @@ pub async fn handle(
     event: &serenity::FullEvent,
     data: &Data,
 ) -> Result<(), Error> {
+    if let serenity::FullEvent::VoiceStateUpdate { new, .. } = event {
+        if let Some(guild) = new.guild_id {
+            crate::tts::on_voice_update(ctx, guild).await;
+        }
+        return Ok(());
+    }
     let serenity::FullEvent::Message { new_message: msg } = event else {
         return Ok(());
     };
@@ -33,6 +39,8 @@ pub async fn handle(
     if let Some(blacklist) = &data.blacklist {
         blacklist.handle(ctx, msg).await;
     }
+
+    crate::tts::on_message(ctx, msg, &data.config.prefix).await;
 
     if let Some(llm) = &data.llm {
         #[cfg(ccore_local)]

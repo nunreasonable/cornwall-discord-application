@@ -1,5 +1,5 @@
 //! Listas do regimento em data/regiment.json: contas ROBLOX que nao podem se
-//! alistar e quem pediu para nao receber DM do bot. Arquivo pequeno, lido uma
+//! alistar, quem pediu para nao receber DM do bot e quem o TTS nao le. Arquivo pequeno, lido uma
 //! vez e gravado inteiro a cada mudanca.
 
 use std::{
@@ -18,6 +18,7 @@ const PATH: &str = "data/regiment.json";
 struct File {
     roblox_blacklist: Vec<Blocked>,
     dm_opt_out: Vec<u64>,
+    tts_ignored: Vec<u64>,
 }
 
 /// Uma conta barrada. Vale o id: o username do ROBLOX pode mudar.
@@ -144,4 +145,25 @@ pub fn set_dm_opt_out(user_id: u64, opted_out: bool) -> Result<bool, String> {
     }
     save(&file)?;
     Ok(true)
+}
+
+// ------------------------------------------------------------------
+// Quem o TTS nao le
+// ------------------------------------------------------------------
+
+pub fn tts_ignored(user_id: u64) -> bool {
+    lock().tts_ignored.contains(&user_id)
+}
+
+/// Troca o estado e devolve o novo: true quando o TTS passa a ignorar.
+pub fn toggle_tts_ignored(user_id: u64) -> Result<bool, String> {
+    let mut file = lock();
+    let ignored = !file.tts_ignored.contains(&user_id);
+    if ignored {
+        file.tts_ignored.push(user_id);
+    } else {
+        file.tts_ignored.retain(|&id| id != user_id);
+    }
+    save(&file)?;
+    Ok(ignored)
 }

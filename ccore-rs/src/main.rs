@@ -26,6 +26,7 @@ mod sheet;
 mod staff;
 mod status;
 mod terminal;
+mod tts;
 
 use std::{
     collections::HashMap,
@@ -36,6 +37,7 @@ use std::{
 use config::Config;
 use log_buffer::{BufferLayer, LogBuffer};
 use poise::serenity_prelude as serenity;
+use songbird::SerenityInit;
 use tracing::{error, info, warn};
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -62,12 +64,13 @@ pub struct Data {
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Context<'a> = poise::Context<'a, Data, Error>;
 
-/// Os mesmos intents do bot em C#.
+/// Os intents do bot em C#, mais os estados de voz que o TTS usa.
 const INTENTS: serenity::GatewayIntents = serenity::GatewayIntents::GUILDS
     .union(serenity::GatewayIntents::GUILD_MEMBERS)
     .union(serenity::GatewayIntents::GUILD_MESSAGES)
     .union(serenity::GatewayIntents::DIRECT_MESSAGES)
-    .union(serenity::GatewayIntents::MESSAGE_CONTENT);
+    .union(serenity::GatewayIntents::MESSAGE_CONTENT)
+    .union(serenity::GatewayIntents::GUILD_VOICE_STATES);
 
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
 
@@ -222,6 +225,7 @@ async fn main() -> Result<(), Error> {
 
     let mut client = serenity::ClientBuilder::new(&config.token, INTENTS)
         .framework(framework)
+        .register_songbird()
         .await?;
 
     let shard_manager = client.shard_manager.clone();
