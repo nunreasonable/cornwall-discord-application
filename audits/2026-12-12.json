@@ -1,0 +1,185 @@
+{
+  "batches": [
+    {
+      "batchId": "15f14072e0821070",
+      "createdUtc": "2026-12-12T01:09:44.498584264Z",
+      "submittedByUserId": 832664540075655178,
+      "submittedByUsername": "funkynoah",
+      "entries": [
+        {
+          "username": "luizgugumo431",
+          "kills": 17,
+          "deaths": 41,
+          "assists": 2,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "NoahOdebrecht",
+          "kills": 53,
+          "deaths": 36,
+          "assists": 12,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "oucra333",
+          "kills": 24,
+          "deaths": 40,
+          "assists": 9,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Xilofone_voador",
+          "kills": 30,
+          "deaths": 34,
+          "assists": 9,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "oofg4mes_YT",
+          "kills": 37,
+          "deaths": 42,
+          "assists": 8,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Carlitoooz_bloxfruts",
+          "kills": 40,
+          "deaths": 42,
+          "assists": 7,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Brunoalexandrino",
+          "kills": 43,
+          "deaths": 28,
+          "assists": 6,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "luqinhas_kidbatata",
+          "kills": 44,
+          "deaths": 45,
+          "assists": 12,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "DaneOdebrecht",
+          "kills": 34,
+          "deaths": 34,
+          "assists": 12,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Luc53202asv2",
+          "kills": 6,
+          "deaths": 34,
+          "assists": 4,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "dinistv22",
+          "kills": 41,
+          "deaths": 53,
+          "assists": 15,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Flam0ngo101",
+          "kills": 33,
+          "deaths": 17,
+          "assists": 7,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "tereu01",
+          "kills": 38,
+          "deaths": 35,
+          "assists": 11,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Felipekvsc",
+          "kills": 37,
+          "deaths": 41,
+          "assists": 17,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "000_BRLENDA",
+          "kills": 50,
+          "deaths": 51,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "GabrieelSC",
+          "kills": 25,
+          "deaths": 29,
+          "assists": 3,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "XequeOdebrecht",
+          "kills": 32,
+          "deaths": 45,
+          "assists": 7,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "lipao000",
+          "kills": 62,
+          "deaths": 45,
+          "assists": 19,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "CeboOdebrecht",
+          "kills": 74,
+          "deaths": 39,
+          "assists": 20,
+          "battles": 1,
+          "rank": ""
+        }
+      ],
+      "rawLines": [
+        "luizgugumo431 17 41 2",
+        "NoahOdebrecht 53 36 12",
+        "oucra333 24 40 9",
+        "Xilofone_voador 30 34 9",
+        "oofg4mes_YT 37 42 8",
+        "Carlitoooz_bloxfruts 40 42 7",
+        "Brunoalexandrino 43 28 6",
+        "luqinhas_kidbatata 44 45 12",
+        "DaneOdebrecht 34 34 12",
+        "Luc53202asv2 6 34 4",
+        "dinistv22 41 53 15",
+        "Flam0ngo101 33 17 7",
+        "tereu01 38 35 11",
+        "Felipekvsc 37 41 17",
+        "000_BRLENDA 50 51 5",
+        "GabrieelSC 25 29 3",
+        "XequeOdebrecht 32 45 7",
+        "lipao000 62 45 19",
+        "CeboOdebrecht 74 39 20"
+      ]
+    }
+  ]
+}
