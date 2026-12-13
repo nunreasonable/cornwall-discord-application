@@ -1,0 +1,185 @@
+{
+  "batches": [
+    {
+      "batchId": "15f3959665002082",
+      "createdUtc": "2026-12-13T20:38:41.044939319Z",
+      "submittedByUserId": 1402027244645519371,
+      "submittedByUsername": "sopsop.daeese",
+      "entries": [
+        {
+          "username": "mrxavier1313_2",
+          "kills": 41,
+          "deaths": 45,
+          "assists": 11,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Brunoalexandrino",
+          "kills": 56,
+          "deaths": 36,
+          "assists": 7,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "JMGBC_555",
+          "kills": 55,
+          "deaths": 28,
+          "assists": 6,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "luizgugumo431",
+          "kills": 47,
+          "deaths": 34,
+          "assists": 4,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "RafaOdebrecht",
+          "kills": 31,
+          "deaths": 39,
+          "assists": 16,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "luqinhas_kidbatata",
+          "kills": 47,
+          "deaths": 52,
+          "assists": 4,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "ChunkyKongOc",
+          "kills": 54,
+          "deaths": 46,
+          "assists": 14,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "dinistv22",
+          "kills": 33,
+          "deaths": 52,
+          "assists": 3,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "loi980gt",
+          "kills": 83,
+          "deaths": 45,
+          "assists": 17,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "DvFrnkln",
+          "kills": 46,
+          "deaths": 50,
+          "assists": 3,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "XequeOdebrecht",
+          "kills": 19,
+          "deaths": 32,
+          "assists": 0,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "rosbife_fimos",
+          "kills": 58,
+          "deaths": 39,
+          "assists": 11,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "NoahOdebrecht",
+          "kills": 43,
+          "deaths": 41,
+          "assists": 12,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "GMADNESSG",
+          "kills": 42,
+          "deaths": 34,
+          "assists": 3,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "WesterWaltz",
+          "kills": 45,
+          "deaths": 48,
+          "assists": 11,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "dogcaramelomaronba",
+          "kills": 36,
+          "deaths": 40,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "lipao000",
+          "kills": 35,
+          "deaths": 45,
+          "assists": 6,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "DerpySergeant",
+          "kills": 35,
+          "deaths": 48,
+          "assists": 4,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "CeboOdebrecht",
+          "kills": 70,
+          "deaths": 41,
+          "assists": 10,
+          "battles": 1,
+          "rank": ""
+        }
+      ],
+      "rawLines": [
+        "mrxavier1313_2 41 45 11",
+        "Brunoalexandrino 56 36 7",
+        "JMGBC_555 55 28 6",
+        "luizgugumo431 47 34 4",
+        "RafaOdebrecht 31 39 16",
+        "luqinhas_kidbatata 47 52 4",
+        "ChunkyKongOc 54 46 14",
+        "dinistv22 33 52 3",
+        "loi980gt 83 45 17",
+        "DvFrnkln 46 50 3",
+        "XequeOdebrecht 19 32 0",
+        "rosbife_fimos 58 39 11",
+        "NoahOdebrecht 43 41 12",
+        "GMADNESSG 42 34 3",
+        "WesterWaltz 45 48 11",
+        "dogcaramelomaronba 36 40 5",
+        "lipao000 35 45 6",
+        "DerpySergeant 35 48 4",
+        "CeboOdebrecht 70 41 10"
+      ]
+    }
+  ]
+}
