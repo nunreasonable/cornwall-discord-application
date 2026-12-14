@@ -5,7 +5,8 @@
 //! veredito fica em cache por hash da imagem em data/moderation-v2.json. Sem o
 //! servico no ar, so o texto roda.
 //!
-//! O modo (observar, alertar, agir) manda no que vai ao Discord; ver `plan`.
+//! O modo (observar, alertar) manda no que vai ao Discord; ver `split`. O bot
+//! nunca pune sozinho: punicao so sai de uma proposta aprovada por um admin.
 
 use std::{
     collections::{BTreeMap, HashSet},
@@ -74,47 +75,41 @@ pub struct Verdict {
     pub confidence: f64,
 }
 
-/// O que um achado pede ao Discord. Tudo que nao e `Nothing` mexe la.
+/// O que um achado pede ao Discord. Nenhum caso pune na hora.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Nothing,
+    /// Aviso simples para a staff.
     Alert,
-    Auto,
+    /// Proposta de punicao: so vale depois do "Aplicar punicao" de um admin.
+    Proposal,
 }
 
-/// Observar nunca pede nada. Alertar so avisa. Agir: texto grave e imagem com
-/// confianca de `min` para cima agem sozinhos; o resto so avisa.
+/// Observar nunca pede nada. Alertar avisa; texto grave e imagem com confianca
+/// de `min` para cima viram proposta de punicao.
 pub fn decide(mode: Mode, verdict: &Verdict, grave: bool, min: f64) -> Action {
     if verdict.category == Category::Ok {
         return Action::Nothing;
     }
     match mode {
         Mode::Observar => Action::Nothing,
+        Mode::Alertar if grave || verdict.confidence >= min => Action::Proposal,
         Mode::Alertar => Action::Alert,
-        Mode::Agir if grave || verdict.confidence >= min => Action::Auto,
-        Mode::Agir => Action::Alert,
     }
 }
 
-/// Resumo do que fazer no Discord com os achados novos.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Plan {
-    /// Mandar o alerta para a staff.
-    pub alert: bool,
-    /// Timeout, DM e apelido.
-    pub auto: bool,
-}
-
-pub fn plan(mode: Mode, fresh: &[Finding], min: f64) -> Plan {
-    let actions: Vec<Action> = fresh
-        .iter()
-        .map(|f| decide(mode, &f.verdict, f.grave, min))
-        .collect();
-    let auto = actions.contains(&Action::Auto);
-    Plan {
-        alert: auto || actions.contains(&Action::Alert),
-        auto,
+/// Divide os achados novos em (propostas de punicao, avisos simples).
+pub fn split(mode: Mode, fresh: &[Finding], min: f64) -> (Vec<Finding>, Vec<Finding>) {
+    let mut proposals = Vec::new();
+    let mut alerts = Vec::new();
+    for f in fresh {
+        match decide(mode, &f.verdict, f.grave, min) {
+            Action::Nothing => {}
+            Action::Alert => alerts.push(f.clone()),
+            Action::Proposal => proposals.push(f.clone()),
+        }
     }
+    (proposals, alerts)
 }
 
 /// O alistamento so recusa fora do modo observar.
@@ -355,15 +350,32 @@ impl Entry {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 struct AlertRec {
     id: String,
     guild_id: u64,
     user_id: u64,
     keys: Vec<String>,
-    /// O alerta veio com timeout aplicado (o botao Desfazer vale).
-    auto: bool,
+    /// A punicao foi aplicada por um admin (o botao Desfazer vale).
+    #[serde(alias = "auto")]
+    applied: bool,
+    /// E uma proposta de punicao (botoes Aplicar, Falso positivo, Ignorar).
+    proposal: bool,
+    /// Um admin ja decidiu; evita clique duplo.
+    resolved: bool,
+    /// Tem texto grave (para a DM).
+    grave: bool,
+    /// Tem imagem explicita (para a DM).
+    image: bool,
+    /// O apelido tem o termo grave: a punicao zera o apelido.
+    nick_grave: bool,
+}
+
+enum Claim {
+    Missing,
+    Done,
+    Got(AlertRec),
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -406,6 +418,35 @@ impl Store {
 
     fn alert(&self, id: &str) -> Option<AlertRec> {
         self.alerts.iter().find(|a| a.id == id).cloned()
+    }
+
+    fn alert_mut(&mut self, id: &str) -> Option<&mut AlertRec> {
+        self.alerts.iter_mut().find(|a| a.id == id)
+    }
+
+    /// Pega a proposta para decidir. So o primeiro clique leva.
+    fn claim(&mut self, id: &str) -> Claim {
+        match self.alert_mut(id) {
+            None => Claim::Missing,
+            Some(rec) if rec.resolved => Claim::Done,
+            Some(rec) => {
+                rec.resolved = true;
+                Claim::Got(rec.clone())
+            }
+        }
+    }
+
+    /// A punicao nao saiu: a proposta volta a ficar aberta.
+    fn release(&mut self, id: &str) {
+        if let Some(rec) = self.alert_mut(id) {
+            rec.resolved = false;
+        }
+    }
+
+    fn mark_applied(&mut self, id: &str) {
+        if let Some(rec) = self.alert_mut(id) {
+            rec.applied = true;
+        }
     }
 
     /// As chaves do alerta passam a valer como ok. A confianca fica como o
@@ -523,7 +564,6 @@ pub struct Subject {
     pub username: String,
     pub global_name: Option<String>,
     pub nick: Option<String>,
-    pub roles: Vec<serenity::RoleId>,
     pub avatar: Option<String>,
     pub guild_avatar: Option<String>,
     pub banner: Option<String>,
@@ -539,7 +579,6 @@ impl Subject {
             username: member.user.name.clone(),
             global_name: member.user.global_name.clone(),
             nick: member.nick.clone(),
-            roles: member.roles.clone(),
             avatar: member.user.avatar.as_ref().map(ToString::to_string),
             guild_avatar: member.avatar.as_ref().map(ToString::to_string),
             banner: member.user.banner.as_ref().map(ToString::to_string),
@@ -555,7 +594,6 @@ impl Subject {
             username: event.user.name.clone(),
             global_name: event.user.global_name.clone(),
             nick: event.nick.clone(),
-            roles: event.roles.clone(),
             avatar: event.user.avatar.as_ref().map(ToString::to_string),
             guild_avatar: event.avatar.as_ref().map(ToString::to_string),
             banner: event.user.banner.as_ref().map(ToString::to_string),
@@ -1017,31 +1055,44 @@ impl Moderation {
         if fresh.is_empty() {
             return;
         }
-        let plan = plan(self.cfg.mode, &fresh, self.cfg.auto_min_confidence);
-        if !plan.alert {
-            log_observed(s.user_id.get(), &fresh);
-            return;
-        }
-        let outcome = if plan.auto {
-            Some(self.auto_action(ctx, s, &fresh).await)
-        } else {
-            None
-        };
-        self.alert(ctx, s, trigger, &fresh, outcome.as_ref()).await;
+        self.notify(ctx, s, trigger, &fresh).await;
     }
 
-    async fn auto_action(
+    /// Manda as propostas e os avisos; no modo observar so escreve no log.
+    async fn notify(
         &self,
         ctx: &serenity::Context,
         s: &Subject,
+        trigger: Trigger,
         fresh: &[Finding],
-    ) -> AutoOutcome {
+    ) {
+        let (proposals, alerts) = split(self.cfg.mode, fresh, self.cfg.auto_min_confidence);
+        if proposals.is_empty() && alerts.is_empty() {
+            log_observed(s.user_id.get(), fresh);
+            return;
+        }
+        if !proposals.is_empty() {
+            self.alert(ctx, s, trigger, &proposals, true).await;
+        }
+        if !alerts.is_empty() {
+            self.alert(ctx, s, trigger, &alerts, false).await;
+        }
+    }
+
+    /// A punicao de uma proposta aprovada: timeout, apelido e DM.
+    async fn apply_punishment(&self, ctx: &serenity::Context, rec: &AlertRec) -> AutoOutcome {
         let mut out = AutoOutcome::default();
-        if self.is_admin(s.user_id.get()) {
+        let guild_id = serenity::GuildId::new(rec.guild_id);
+        let user_id = serenity::UserId::new(rec.user_id);
+        if self.is_admin(rec.user_id) {
             out.skipped = Some("é admin da moderação".to_owned());
             return out;
         }
-        if let Some(why) = hierarchy_block(ctx, s) {
+        let Ok(member) = guild_id.member(ctx, user_id).await else {
+            out.skipped = Some("a pessoa não está mais no servidor".to_owned());
+            return out;
+        };
+        if let Some(why) = hierarchy_block(ctx, guild_id, user_id, &member.roles) {
             out.skipped = Some(why.to_owned());
             return out;
         }
@@ -1053,20 +1104,20 @@ impl Moderation {
             out.skipped = Some("horário de timeout inválido".to_owned());
             return out;
         };
-        let nick_grave = fresh.iter().any(|f| f.grave && f.source == "Apelido");
+        let nick_grave = rec.nick_grave;
         let mut edit = serenity::EditMember::new()
             .disable_communication_until_datetime(until)
-            .audit_log_reason("moderacao automatica de perfil");
+            .audit_log_reason("moderacao de perfil: punicao aprovada pela staff");
         if nick_grave {
             edit = edit.nickname("");
         }
-        match s.guild_id.edit_member(ctx, s.user_id, edit).await {
+        match guild_id.edit_member(ctx, user_id, edit).await {
             Ok(_) => {
                 out.timed_out = true;
                 out.nick_reset = nick_grave;
             }
             Err(cause) => {
-                warn!("moderacao: nao consegui agir em {}: {cause}", s.user_id);
+                warn!("moderacao: nao consegui agir em {}: {cause}", rec.user_id);
                 out.skipped = Some("o Discord recusou a ação".to_owned());
                 return out;
             }
@@ -1076,7 +1127,7 @@ impl Moderation {
             "Your profile in the server was flagged by automatic moderation ({}). \
              You were timed out for {hours} h{}. Change what is needed; \
              staff can review it if this was a mistake.",
-            reason_summary(fresh, false),
+            reason_summary(rec, false),
             if nick_grave {
                 " and your nickname was removed"
             } else {
@@ -1087,16 +1138,20 @@ impl Moderation {
             "Seu perfil no servidor foi sinalizado pela moderação automática ({}). \
              Você ficou em silêncio por {hours} h{}. Troque o que for preciso; \
              a staff pode revisar se foi engano.",
-            reason_summary(fresh, true),
+            reason_summary(rec, true),
             if nick_grave {
                 " e seu apelido foi removido"
             } else {
                 ""
             },
         );
-        let text = dm::bilingual(&en, &pt, dm::wants_portuguese(&s.roles, &self.pt_roles));
+        let text = dm::bilingual(
+            &en,
+            &pt,
+            dm::wants_portuguese(&member.roles, &self.pt_roles),
+        );
         let sent = async {
-            let dm = s.user_id.create_dm_channel(ctx).await?;
+            let dm = user_id.create_dm_channel(ctx).await?;
             dm.id
                 .send_message(
                     ctx,
@@ -1117,14 +1172,13 @@ impl Moderation {
         s: &Subject,
         trigger: Trigger,
         fresh: &[Finding],
-        outcome: Option<&AutoOutcome>,
+        proposal: bool,
     ) {
         // Marca antes de enviar: canal quebrado nao pode repetir a cada evento.
         let items: Vec<(String, Verdict)> = fresh
             .iter()
             .map(|f| (f.key.clone(), f.verdict.clone()))
             .collect();
-        let auto = outcome.is_some_and(|o| o.timed_out);
         let keys: Vec<String> = items.iter().map(|(k, _)| k.clone()).collect();
         let id = format!(
             "{:016x}",
@@ -1142,16 +1196,25 @@ impl Moderation {
                 guild_id: s.guild_id.get(),
                 user_id: s.user_id.get(),
                 keys,
-                auto,
+                proposal,
+                grave: fresh.iter().any(|f| f.grave),
+                image: fresh.iter().any(|f| !f.grave),
+                nick_grave: nick_grave(fresh),
+                ..AlertRec::default()
             });
         });
 
-        if self.cfg.alert_channel_id == 0 {
+        let channel = if proposal && self.cfg.punish_review_channel_id != 0 {
+            self.cfg.punish_review_channel_id
+        } else {
+            self.cfg.alert_channel_id
+        };
+        if channel == 0 {
             return;
         }
         let mut embed = serenity::CreateEmbed::new()
-            .title(if outcome.is_some() {
-                "Moderação: ação automática"
+            .title(if proposal {
+                "Moderação: proposta de punição"
             } else {
                 "Moderação: perfil para revisar"
             })
@@ -1162,7 +1225,7 @@ impl Moderation {
                 s.user_id,
                 trigger.label()
             ))
-            .colour(if outcome.is_some() {
+            .colour(if proposal {
                 embeds::ERROR_COLOUR
             } else {
                 serenity::Colour::ORANGE
@@ -1179,38 +1242,27 @@ impl Moderation {
             }
             embed = embed.field(f.source, truncate(&value, 1000), false);
         }
-        if let Some(o) = outcome {
-            let mut lines = Vec::new();
-            if o.timed_out {
-                lines.push(format!(
-                    "Silêncio de {} h aplicado.",
-                    self.cfg.auto_timeout_hours.clamp(1, 672)
-                ));
+        if proposal {
+            let mut lines = vec![format!(
+                "Silêncio de {} h",
+                self.cfg.auto_timeout_hours.clamp(1, 672)
+            )];
+            if nick_grave(fresh) {
+                lines.push("Apelido removido".to_owned());
             }
-            if o.nick_reset {
-                lines.push("Apelido removido.".to_owned());
-            }
-            if o.timed_out {
-                lines.push(
-                    if o.dm_sent {
-                        "DM enviada."
-                    } else {
-                        "DM não enviada."
-                    }
-                    .to_owned(),
-                );
-            }
-            if let Some(why) = &o.skipped {
-                lines.push(format!("Ação não aplicada: {why}."));
-            }
-            embed = embed.field("Ação", lines.join("\n"), false);
+            lines.push("DM ao usuário".to_owned());
+            embed = embed.field("Se aprovada", lines.join("\n"), false);
         }
 
         let message = serenity::CreateMessage::new()
             .embed(embed)
-            .components(buttons(s.user_id.get(), &id, auto, true))
+            .components(if proposal {
+                proposal_buttons(s.user_id.get(), &id, false)
+            } else {
+                buttons(s.user_id.get(), &id, true)
+            })
             .allowed_mentions(serenity::CreateAllowedMentions::new());
-        if let Err(cause) = serenity::ChannelId::new(self.cfg.alert_channel_id)
+        if let Err(cause) = serenity::ChannelId::new(channel)
             .send_message(ctx, message)
             .await
         {
@@ -1382,19 +1434,27 @@ impl Moderation {
     }
 }
 
+/// O apelido tem o termo grave.
+fn nick_grave(fresh: &[Finding]) -> bool {
+    fresh.iter().any(|f| f.grave && f.source == "Apelido")
+}
+
 /// Os motivos da DM, em ingles ou em portugues.
-fn reason_summary(fresh: &[Finding], portuguese: bool) -> String {
+fn reason_summary(rec: &AlertRec, portuguese: bool) -> String {
     let mut parts: Vec<&str> = Vec::new();
-    for f in fresh {
-        let part = match (f.grave, portuguese) {
-            (true, false) => "serious offensive language in name, nickname or bio",
-            (true, true) => "ofensa grave no nome, apelido ou bio",
-            (false, false) => "explicit profile image",
-            (false, true) => "imagem de perfil explícita",
-        };
-        if !parts.contains(&part) {
-            parts.push(part);
-        }
+    if rec.grave {
+        parts.push(if portuguese {
+            "ofensa grave no nome, apelido ou bio"
+        } else {
+            "serious offensive language in name, nickname or bio"
+        });
+    }
+    if rec.image {
+        parts.push(if portuguese {
+            "imagem de perfil explícita"
+        } else {
+            "explicit profile image"
+        });
     }
     parts.join(", ")
 }
@@ -1451,11 +1511,16 @@ fn write_feedback(dir: &str, label: &str, key: &str, bytes: &[u8]) -> Result<(),
 }
 
 /// Por que o bot nao pode agir nessa pessoa, ou None se pode.
-fn hierarchy_block(ctx: &serenity::Context, s: &Subject) -> Option<&'static str> {
-    let Some(guild) = ctx.cache.guild(s.guild_id) else {
+fn hierarchy_block(
+    ctx: &serenity::Context,
+    guild_id: serenity::GuildId,
+    user_id: serenity::UserId,
+    roles: &[serenity::RoleId],
+) -> Option<&'static str> {
+    let Some(guild) = ctx.cache.guild(guild_id) else {
         return Some("sem dados do servidor no cache");
     };
-    if guild.owner_id == s.user_id {
+    if guild.owner_id == user_id {
         return Some("é o dono do servidor");
     }
     let top = |roles: &[serenity::RoleId]| {
@@ -1470,15 +1535,10 @@ fn hierarchy_block(ctx: &serenity::Context, s: &Subject) -> Option<&'static str>
     let Some(bot) = guild.members.get(&me) else {
         return Some("bot fora do cache do servidor");
     };
-    (top(&s.roles) >= top(&bot.roles)).then_some("cargo igual ou acima do bot")
+    (top(roles) >= top(&bot.roles)).then_some("cargo igual ou acima do bot")
 }
 
-fn buttons(
-    user_id: u64,
-    alert_id: &str,
-    auto: bool,
-    confirm: bool,
-) -> Vec<serenity::CreateActionRow> {
+fn buttons(user_id: u64, alert_id: &str, confirm: bool) -> Vec<serenity::CreateActionRow> {
     let id = |act: &str| format!("mod:{act}:{user_id}:{alert_id}");
     let mut row = Vec::new();
     if confirm {
@@ -1493,14 +1553,38 @@ fn buttons(
             .label("Falso positivo")
             .style(serenity::ButtonStyle::Secondary),
     );
-    if auto {
-        row.push(
-            serenity::CreateButton::new(id("undo"))
-                .label("Desfazer")
-                .style(serenity::ButtonStyle::Danger),
-        );
-    }
     vec![serenity::CreateActionRow::Buttons(row)]
+}
+
+/// Botoes da proposta de punicao; `disabled` depois que alguem decidiu.
+fn proposal_buttons(
+    user_id: u64,
+    alert_id: &str,
+    disabled: bool,
+) -> Vec<serenity::CreateActionRow> {
+    let id = |act: &str| format!("mod:{act}:{user_id}:{alert_id}");
+    vec![serenity::CreateActionRow::Buttons(vec![
+        serenity::CreateButton::new(id("pun"))
+            .label("Aplicar punição")
+            .style(serenity::ButtonStyle::Danger)
+            .disabled(disabled),
+        serenity::CreateButton::new(id("fp"))
+            .label("Falso positivo")
+            .style(serenity::ButtonStyle::Secondary)
+            .disabled(disabled),
+        serenity::CreateButton::new(id("ign"))
+            .label("Ignorar")
+            .style(serenity::ButtonStyle::Secondary)
+            .disabled(disabled),
+    ])]
+}
+
+fn undo_button(user_id: u64, alert_id: &str) -> Vec<serenity::CreateActionRow> {
+    vec![serenity::CreateActionRow::Buttons(vec![
+        serenity::CreateButton::new(format!("mod:undo:{user_id}:{alert_id}"))
+            .label("Desfazer")
+            .style(serenity::ButtonStyle::Danger),
+    ])]
 }
 
 // ------------------------------------------------------------------
@@ -1557,8 +1641,7 @@ pub async fn enlist_gate(
     }
     let fresh: Vec<Finding> = bad.iter().filter(|f| !f.seen).cloned().collect();
     if !fresh.is_empty() {
-        me.alert(ctx, &subject, Trigger::Alistamento, &fresh, None)
-            .await;
+        me.notify(ctx, &subject, Trigger::Alistamento, &fresh).await;
     }
     Some(embeds::error(
         "Alistamento negado - Perfil recusado",
@@ -1593,6 +1676,14 @@ pub async fn on_component(ctx: &serenity::Context, press: &serenity::ComponentIn
         return;
     }
 
+    if act == "pun"
+        || act == "ign"
+        || (act == "fp" && read_only(|st| st.alert(alert_id)).is_some_and(|r| r.proposal))
+    {
+        me.on_proposal(ctx, press, act, alert_id).await;
+        return;
+    }
+
     let rec = match act {
         "conf" => read_only(|st| st.alert(alert_id)),
         "fp" => with_store(|st| st.false_positive(alert_id)),
@@ -1621,7 +1712,7 @@ pub async fn on_component(ctx: &serenity::Context, press: &serenity::ComponentIn
     }
 
     // Falso positivo e Desfazer tiram o silencio que o bot pôs.
-    let lifted = if rec.auto && act != "conf" {
+    let lifted = if rec.applied && act != "conf" {
         serenity::GuildId::new(rec.guild_id)
             .edit_member(
                 ctx,
@@ -1654,9 +1745,9 @@ pub async fn on_component(ctx: &serenity::Context, press: &serenity::ComponentIn
             serenity::CreateEmbed::from(old.clone()).footer(serenity::CreateEmbedFooter::new(note)),
         );
     }
-    // Depois de Confirmar ainda cabem Falso positivo e Desfazer; o resto encerra.
+    // Depois de Confirmar ainda cabe o Falso positivo; o resto encerra.
     message = if act == "conf" {
-        message.components(buttons(rec.user_id, alert_id, rec.auto, false))
+        message.components(buttons(rec.user_id, alert_id, false))
     } else {
         message.components(vec![])
     };
@@ -1668,6 +1759,137 @@ pub async fn on_component(ctx: &serenity::Context, press: &serenity::ComponentIn
         .await
     {
         warn!("moderacao: nao atualizei o alerta: {cause}");
+    }
+}
+
+/// Ephemeral curta para quem clicou.
+async fn reply_ephemeral(
+    ctx: &serenity::Context,
+    press: &serenity::ComponentInteraction,
+    text: &str,
+) {
+    let _ = press
+        .create_response(
+            ctx,
+            serenity::CreateInteractionResponse::Message(
+                serenity::CreateInteractionResponseMessage::new()
+                    .content(text)
+                    .ephemeral(true),
+            ),
+        )
+        .await;
+}
+
+/// O embed da proposta com a linha de resolucao (mencao sem ping).
+fn resolved_embed(
+    press: &serenity::ComponentInteraction,
+    note: &str,
+    extra: Option<String>,
+) -> Option<serenity::CreateEmbed> {
+    let mut embed = serenity::CreateEmbed::from(press.message.embeds.first()?.clone());
+    if let Some(extra) = extra {
+        embed = embed.field("Ação", extra, false);
+    }
+    Some(embed.field("Resolução", note, false))
+}
+
+impl Moderation {
+    /// Aplicar punicao, Falso positivo e Ignorar de uma proposta. Um clique so.
+    async fn on_proposal(
+        self: &Arc<Self>,
+        ctx: &serenity::Context,
+        press: &serenity::ComponentInteraction,
+        act: &str,
+        alert_id: &str,
+    ) {
+        let rec = match with_store(|st| st.claim(alert_id)) {
+            Claim::Missing => {
+                reply_ephemeral(ctx, press, "Esse alerta não está mais no registro.").await;
+                return;
+            }
+            Claim::Done => {
+                reply_ephemeral(ctx, press, "Já resolvido.").await;
+                return;
+            }
+            Claim::Got(rec) => rec,
+        };
+        let who = press.user.id;
+        if act == "pun" {
+            // Timeout e DM podem passar dos 3 s da interacao.
+            let _ = press.defer(ctx).await;
+            let out = self.apply_punishment(ctx, &rec).await;
+            if !out.timed_out {
+                with_store(|st| st.release(alert_id));
+                let why = out.skipped.as_deref().unwrap_or("o Discord recusou a ação");
+                let _ = press
+                    .create_followup(
+                        ctx,
+                        serenity::CreateInteractionResponseFollowup::new()
+                            .content(format!("Punição não aplicada: {why}."))
+                            .ephemeral(true),
+                    )
+                    .await;
+                return;
+            }
+            with_store(|st| st.mark_applied(alert_id));
+            let mut edit = serenity::EditInteractionResponse::new()
+                .components(undo_button(rec.user_id, alert_id))
+                .allowed_mentions(serenity::CreateAllowedMentions::new());
+            if let Some(embed) = resolved_embed(
+                press,
+                &format!("Punição aplicada por <@{who}>"),
+                Some(self.outcome_lines(&out)),
+            ) {
+                edit = edit.embed(embed);
+            }
+            if let Err(cause) = press.edit_response(ctx, edit).await {
+                warn!("moderacao: nao atualizei a proposta: {cause}");
+            }
+            return;
+        }
+
+        let note = if act == "fp" {
+            with_store(|st| st.false_positive(alert_id));
+            let (me, rec) = (Arc::clone(self), rec.clone());
+            tokio::spawn(async move { me.save_feedback(&rec, "ok").await });
+            format!("Falso positivo, marcado por <@{who}>")
+        } else {
+            format!("Ignorado por <@{who}>")
+        };
+        let mut message = serenity::CreateInteractionResponseMessage::new()
+            .components(proposal_buttons(rec.user_id, alert_id, true))
+            .allowed_mentions(serenity::CreateAllowedMentions::new());
+        if let Some(embed) = resolved_embed(press, &note, None) {
+            message = message.embed(embed);
+        }
+        if let Err(cause) = press
+            .create_response(
+                ctx,
+                serenity::CreateInteractionResponse::UpdateMessage(message),
+            )
+            .await
+        {
+            warn!("moderacao: nao atualizei a proposta: {cause}");
+        }
+    }
+
+    fn outcome_lines(&self, o: &AutoOutcome) -> String {
+        let mut lines = vec![format!(
+            "Silêncio de {} h aplicado.",
+            self.cfg.auto_timeout_hours.clamp(1, 672)
+        )];
+        if o.nick_reset {
+            lines.push("Apelido removido.".to_owned());
+        }
+        lines.push(
+            if o.dm_sent {
+                "DM enviada."
+            } else {
+                "DM não enviada."
+            }
+            .to_owned(),
+        );
+        lines.join("\n")
     }
 }
 
@@ -1729,27 +1951,24 @@ mod tests {
         let min = 0.85;
         let explicit = |c| verdict(Category::Explicito, c);
         assert_eq!(
-            decide(Mode::Agir, &verdict(Category::Ok, 1.0), true, min),
+            decide(Mode::Alertar, &verdict(Category::Ok, 1.0), true, min),
             Action::Nothing
         );
         assert_eq!(
-            decide(Mode::Agir, &explicit(0.84), false, min),
+            decide(Mode::Alertar, &explicit(0.84), false, min),
             Action::Alert
         );
         assert_eq!(
-            decide(Mode::Agir, &explicit(0.85), false, min),
-            Action::Auto
+            decide(Mode::Alertar, &explicit(0.85), false, min),
+            Action::Proposal
         );
-        assert_eq!(decide(Mode::Agir, &explicit(1.0), true, min), Action::Auto);
-        assert_eq!(decide(Mode::Agir, &explicit(0.0), true, min), Action::Auto);
-        // Alertar so avisa, mesmo no texto grave e com confianca maxima.
         assert_eq!(
             decide(Mode::Alertar, &explicit(1.0), false, min),
-            Action::Alert
+            Action::Proposal
         );
         assert_eq!(
-            decide(Mode::Alertar, &explicit(1.0), true, min),
-            Action::Alert
+            decide(Mode::Alertar, &explicit(0.0), true, min),
+            Action::Proposal
         );
     }
 
@@ -1760,14 +1979,9 @@ mod tests {
                 for grave in [false, true] {
                     let v = verdict(category, confidence);
                     assert_eq!(decide(Mode::Observar, &v, grave, 0.85), Action::Nothing);
-                    let plan = plan(Mode::Observar, &[finding(category, confidence, grave)], 0.0);
-                    assert_eq!(
-                        plan,
-                        Plan {
-                            alert: false,
-                            auto: false
-                        }
-                    );
+                    let (p, a) =
+                        split(Mode::Observar, &[finding(category, confidence, grave)], 0.0);
+                    assert!(p.is_empty() && a.is_empty());
                 }
             }
         }
@@ -1775,20 +1989,49 @@ mod tests {
     }
 
     #[test]
-    fn plano_por_modo() {
+    fn nada_pune_na_hora() {
+        // Toda combinacao cai em Nothing, Alert ou Proposal: o `match` sem
+        // curinga quebra a compilacao se alguem criar uma acao automatica.
+        for mode in [Mode::Observar, Mode::Alertar] {
+            for category in [Category::Ok, Category::Explicito] {
+                for confidence in [0.0, 0.84, 0.85, 1.0] {
+                    for grave in [false, true] {
+                        let v = verdict(category, confidence);
+                        match decide(mode, &v, grave, 0.85) {
+                            Action::Nothing | Action::Alert | Action::Proposal => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn divide_propostas_e_avisos() {
         let items = [
             finding(Category::Explicito, 0.9, false),
             finding(Category::Explicito, 0.5, false),
+            finding(Category::Explicito, 0.1, true),
         ];
-        let p = plan(Mode::Alertar, &items, 0.85);
-        assert_eq!((p.alert, p.auto), (true, false));
-        let p = plan(Mode::Agir, &items, 0.85);
-        assert_eq!((p.alert, p.auto), (true, true));
-        let p = plan(Mode::Agir, &items[1..], 0.85);
-        assert_eq!((p.alert, p.auto), (true, false));
+        let (p, a) = split(Mode::Alertar, &items, 0.85);
+        assert_eq!((p.len(), a.len()), (2, 1));
         assert!(gate_refuses(Mode::Alertar, true));
-        assert!(gate_refuses(Mode::Agir, true));
-        assert!(!gate_refuses(Mode::Agir, false));
+        assert!(!gate_refuses(Mode::Alertar, false));
+    }
+
+    #[test]
+    fn clique_duplo_na_proposta() {
+        let mut st = Store::default();
+        st.add_alert(AlertRec {
+            id: "p1".to_owned(),
+            proposal: true,
+            ..AlertRec::default()
+        });
+        assert!(matches!(st.claim("p1"), Claim::Got(_)));
+        assert!(matches!(st.claim("p1"), Claim::Done));
+        st.release("p1");
+        assert!(matches!(st.claim("p1"), Claim::Got(_)));
+        assert!(matches!(st.claim("nao-existe"), Claim::Missing));
     }
 
     #[test]
@@ -1874,7 +2117,6 @@ mod tests {
             username: "ana".to_owned(),
             global_name: None,
             nick: None,
-            roles: vec![],
             avatar: Some("a_111".to_owned()),
             guild_avatar: Some("222".to_owned()),
             banner: Some("333".to_owned()),
@@ -1911,12 +2153,13 @@ mod tests {
             guild_id: 7,
             user_id: 42,
             keys: vec!["avatar:x".to_owned()],
-            auto: true,
+            applied: true,
+            ..AlertRec::default()
         });
         assert!(st.verdicts["avatar:x"].alerted);
         assert_eq!(st.counts(), (0, 1));
         let rec = st.false_positive("id1").unwrap();
-        assert!(rec.auto);
+        assert!(rec.applied);
         assert_eq!(st.verdicts["avatar:x"].category, Category::Ok);
         assert_eq!(st.verdicts["avatar:x"].confidence, 0.9);
         assert_eq!(st.counts(), (1, 0));
@@ -1994,14 +2237,15 @@ mod tests {
 
     #[test]
     fn motivos_da_dm_nos_dois_idiomas() {
-        let items = [
-            finding(Category::Explicito, 0.9, false),
-            finding(Category::Explicito, 1.0, true),
-        ];
+        let rec = AlertRec {
+            grave: true,
+            image: true,
+            ..AlertRec::default()
+        };
         assert_eq!(
-            reason_summary(&items, false),
-            "explicit profile image, serious offensive language in name, nickname or bio"
+            reason_summary(&rec, false),
+            "serious offensive language in name, nickname or bio, explicit profile image"
         );
-        assert!(reason_summary(&items, true).starts_with("imagem de perfil explícita"));
+        assert!(reason_summary(&rec, true).starts_with("ofensa grave"));
     }
 }

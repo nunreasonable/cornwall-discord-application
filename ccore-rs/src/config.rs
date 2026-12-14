@@ -153,16 +153,34 @@ pub fn resolve_api_key(key: Option<&str>, file: Option<&str>) -> Option<String> 
 }
 
 /// O que a moderacao pode fazer no Discord.
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// So grava o veredito e escreve no log. Nada vai ao Discord.
     #[default]
     Observar,
-    /// Avisa a staff (com botoes), mas nunca age sozinha.
+    /// Avisa a staff (com botoes) e propoe punicoes. Nunca pune sozinha.
     Alertar,
-    /// Avisa e age sozinha (timeout, DM, apelido).
-    Agir,
+}
+
+impl<'de> Deserialize<'de> for Mode {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        match String::deserialize(d)?.as_str() {
+            "observar" => Ok(Self::Observar),
+            "alertar" => Ok(Self::Alertar),
+            // O modo "agir" acabou: punir so com a aprovacao da staff.
+            "agir" => {
+                static WARNED: std::sync::Once = std::sync::Once::new();
+                WARNED.call_once(|| {
+                    tracing::warn!("moderation.mode \"agir\" nao existe mais: usando \"alertar\"");
+                });
+                Ok(Self::Alertar)
+            }
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["observar", "alertar"],
+            )),
+        }
+    }
 }
 
 impl Mode {
@@ -170,7 +188,6 @@ impl Mode {
         match self {
             Self::Observar => "observar",
             Self::Alertar => "alertar",
-            Self::Agir => "agir",
         }
     }
 }
@@ -189,12 +206,15 @@ pub struct ModerationConfig {
     pub mode: Mode,
     /// Pasta onde o "Falso positivo" e o "Confirmar" guardam a imagem (ok/ e explicito/).
     pub feedback_dir: String,
-    /// Canal que recebe os alertas. 0: sem alertas (so a acao automatica).
+    /// Canal que recebe os alertas. 0: sem alertas.
     pub alert_channel_id: u64,
+    /// Canal das propostas de punicao. 0: usa o alertChannelId.
+    pub punish_review_channel_id: u64,
     /// Unica porta de entrada do /moderacao e dos botoes. Vazia: ninguem.
     pub admin_user_ids: Vec<u64>,
+    /// Duracao do timeout proposto (1 a 672 h).
     pub auto_timeout_hours: u64,
-    /// Confianca minima para agir sem a staff (so no modo agir).
+    /// Confianca minima para a imagem virar proposta de punicao.
     pub auto_min_confidence: f64,
     /// De quantas em quantas horas varre os membros. 0 desliga.
     pub sweep_hours: u64,
@@ -212,6 +232,7 @@ impl Default for ModerationConfig {
             mode: Mode::Observar,
             feedback_dir: "/home/daeese/.local/share/ccore-vision/dados/feedback".to_owned(),
             alert_channel_id: 0,
+            punish_review_channel_id: 0,
             admin_user_ids: Vec::new(),
             auto_timeout_hours: 24,
             auto_min_confidence: 0.85,
@@ -467,7 +488,9 @@ mod tests {
     #[test]
     fn modo_da_moderacao_e_cargos_de_dm() {
         let config: ModerationConfig = serde_json::from_str(r#"{ "mode": "agir" }"#).unwrap();
-        assert_eq!(config.mode, Mode::Agir);
+        assert_eq!(config.mode, Mode::Alertar);
+        let config: ModerationConfig = serde_json::from_str(r#"{ "mode": "alertar" }"#).unwrap();
+        assert_eq!(config.mode, Mode::Alertar);
         assert!(serde_json::from_str::<ModerationConfig>(r#"{ "mode": "x" }"#).is_err());
         let config = Config::parse(r#"{ "token": "a", "dmPortugueseRoleIds": [5] }"#).unwrap();
         assert_eq!(config.dm_portuguese_role_ids, [5]);

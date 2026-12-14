@@ -105,14 +105,17 @@
     // avatar 3D do ROBLOX) vao ao classificador. So conteudo EXPLICITO conta;
     // sugestivo e ok. Sem o servico no ar, so o filtro de texto roda.
     // mode: "observar" (so grava e escreve no log, nada vai ao Discord e o
-    // alistamento nao recusa), "alertar" (avisa a staff com botoes, sem acao
-    // automatica, e o alistamento recusa explicito) ou "agir" (alem de avisar,
-    // aplica timeout/DM/apelido). adminUserIds e a UNICA permissao do
+    // alistamento nao recusa), "alertar" (avisa a staff com botoes e o
+    // alistamento recusa explicito). O bot NUNCA pune sozinho: texto grave e
+    // imagem com confianca >= autoMinConfidence viram uma PROPOSTA de punicao
+    // (timeout de autoTimeoutHours, DM e apelido) no punishReviewChannelId, e
+    // so vale quando um admin aperta "Aplicar punicao". O antigo "agir" agora
+    // vale como "alertar" (com aviso no log). adminUserIds e a UNICA permissao do
     // /moderacao e dos botoes do alerta (vazia = ninguem). alertChannelId 0 =
     // sem alertas. feedbackDir recebe a imagem de cada Confirmar (explicito/)
     // e Falso positivo (ok/), para treinar o classificador. sweepHours 0
     // desliga a varredura. graveTerms: termos extras de ofensa grave (acao
-    // automatica so no modo agir); a n-word ja vem fixa no codigo.
+    // punicao so por proposta); a n-word ja vem fixa no codigo.
     "moderation": {
         "enabled": false,
         "endpoint": "http://127.0.0.1:9932",
@@ -122,6 +125,8 @@
         "mode": "observar",
         "feedbackDir": "/home/daeese/.local/share/ccore-vision/dados/feedback",
         "alertChannelId": 0,
+        // Canal das propostas de punicao. 0: usa o alertChannelId.
+        "punishReviewChannelId": 1487939005822664716,
         "adminUserIds": [],
         "autoTimeoutHours": 24,
         "autoMinConfidence": 0.85,
