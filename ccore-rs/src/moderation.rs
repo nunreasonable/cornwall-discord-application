@@ -23,7 +23,7 @@ use poise::serenity_prelude as serenity;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::Semaphore;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::{
@@ -990,6 +990,12 @@ impl Moderation {
                     Ok(verdict) => {
                         with_store(|st| st.put(&key, &verdict, &url));
                         (verdict, false)
+                    }
+                    // 404: a pessoa trocou a imagem antes do download; a nova
+                    // chega por outro evento. Nao e erro.
+                    Err(cause) if cause.contains("404") => {
+                        debug!("moderacao: {source} de {} ja trocado (404)", s.user_id);
+                        continue;
                     }
                     Err(cause) => {
                         warn!(
