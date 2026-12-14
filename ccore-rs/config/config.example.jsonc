@@ -94,5 +94,24 @@
         "idleOffMinutes": 30,
         "maxTokens": 400,
         "history": 8
+    },
+
+    // Moderacao de perfil em background (ccore-vision em deploy/openrc). Texto
+    // (nome, apelido, bio do ROBLOX) e checado sem IA; imagens (avatar, banner,
+    // avatar 3D do ROBLOX) vao ao modelo de visao. Sem o servico no ar, so o
+    // filtro de texto roda. adminUserIds e a UNICA permissao do /moderacao e
+    // dos botoes do alerta (vazia = ninguem). alertChannelId 0 = sem alertas.
+    // sweepHours 0 desliga a varredura. graveTerms: termos extras de ofensa
+    // grave (acao automatica); a n-word ja vem fixa no codigo.
+    "moderation": {
+        "enabled": false,
+        "endpoint": "http://127.0.0.1:9932",
+        "apiKey": null,
+        "alertChannelId": 0,
+        "adminUserIds": [],
+        "autoTimeoutHours": 24,
+        "autoMinConfidence": 0.85,
+        "sweepHours": 24,
+        "graveTerms": []
     }
 }

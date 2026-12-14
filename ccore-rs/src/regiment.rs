@@ -61,7 +61,7 @@ fn read() -> File {
 
 /// Cria o arquivo ja com 0600 e so o devolve depois do fsync: uma queda entre
 /// o write e o rename nao pode deixar a lista vazia nem legivel por outros.
-fn write_synced(path: &str, data: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_synced(path: &str, data: &[u8]) -> std::io::Result<()> {
     use std::{io::Write, os::unix::fs::OpenOptionsExt};
     let mut file = std::fs::OpenOptions::new()
         .write(true)

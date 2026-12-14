@@ -15,6 +15,8 @@ use crate::{
 
 const MIN_ACCOUNT_AGE_DAYS: i64 = 90;
 const MIN_FRIENDS: u32 = 1;
+/// Conta do Discord mais nova que isso e tratada como alt.
+const MIN_DISCORD_AGE_DAYS: i64 = 14;
 const NICK_PREFIX: &str = "[12°]";
 const MAX_NICK_CHARS: usize = 32;
 const MAX_ROBLOX_NAME: usize = 20;
@@ -25,6 +27,8 @@ pub struct RobloxCheck {
     pub username: String,
     pub account_age_days: i64,
     pub friends: u32,
+    /// Conta banida pelo ROBLOX.
+    pub banned: bool,
     /// None quando a API de badges falhou. Badge e bonus, nunca bloqueia.
     pub badges: Option<usize>,
     /// Patente no grupo British Army; Err quando a consulta falhou. So
@@ -33,9 +37,9 @@ pub struct RobloxCheck {
 }
 
 impl RobloxCheck {
-    /// So idade e amigos decidem se e alt.
+    /// Idade e amigos decidem se e alt; conta banida nunca passa.
     pub fn is_likely_main(&self) -> bool {
-        self.account_age_days >= MIN_ACCOUNT_AGE_DAYS && self.friends >= MIN_FRIENDS
+        !self.banned && self.account_age_days >= MIN_ACCOUNT_AGE_DAYS && self.friends >= MIN_FRIENDS
     }
 
     pub fn army_display(&self) -> String {
@@ -52,6 +56,12 @@ impl RobloxCheck {
     }
 
     pub fn alt_embed(&self) -> serenity::CreateEmbed {
+        if self.banned {
+            return embeds::error(
+                "Alistamento negado - Conta banida no ROBLOX",
+                "A conta ROBLOX fornecida está banida.",
+            );
+        }
         embeds::error(
             "Alistamento negado - Conta provavelmente ALT",
             "A conta ROBLOX fornecida não atende aos critérios mínimos de confiabilidade.",
@@ -103,12 +113,8 @@ struct LookupUser {
 #[derive(Deserialize)]
 struct UserInfo {
     created: String,
-}
-
-#[derive(Deserialize)]
-struct Profile {
-    #[serde(default)]
-    description: Option<String>,
+    #[serde(default, rename = "isBanned")]
+    is_banned: bool,
 }
 
 #[derive(Deserialize)]
@@ -191,20 +197,66 @@ pub async fn verify_roblox(http: &Client, username: &str) -> Result<RobloxCheck,
         username,
         account_age_days: (Utc::now() - created.to_utc()).num_days(),
         friends: friends.count,
+        banned: info.is_banned,
         badges,
         army,
     })
 }
 
-/// A bio publica da conta, para a prova de posse.
-pub async fn roblox_bio(http: &Client, user_id: u64) -> Result<String, String> {
-    let profile: Profile = get_json(
-        http,
-        &format!("https://users.roblox.com/v1/users/{user_id}"),
-        "Não foi possível ler o perfil da conta ROBLOX.",
-    )
-    .await?;
-    Ok(profile.description.unwrap_or_default())
+/// O que da para conferir da conta do Discord sem pedir nada a pessoa.
+pub struct DiscordCheck {
+    pub created_unix: i64,
+    pub account_age_days: i64,
+    pub joined_unix: Option<i64>,
+    pub server_days: Option<i64>,
+    pub default_avatar: bool,
+    pub bot: bool,
+}
+
+impl DiscordCheck {
+    pub fn of(member: &serenity::Member) -> Self {
+        let now = Utc::now().timestamp();
+        let days = |unix: i64| (now - unix).max(0) / 86_400;
+        let created_unix = member.user.created_at().unix_timestamp();
+        let joined_unix = member.joined_at.map(|t| t.unix_timestamp());
+        Self {
+            created_unix,
+            account_age_days: days(created_unix),
+            joined_unix,
+            server_days: joined_unix.map(days),
+            default_avatar: member.user.avatar.is_none(),
+            bot: member.user.bot,
+        }
+    }
+
+    /// Conta nova demais (ou bot) e alt; avatar e tempo no servidor so informam.
+    pub fn is_ok(&self) -> bool {
+        !self.bot && self.account_age_days >= MIN_DISCORD_AGE_DAYS
+    }
+
+    pub fn denied_embed(&self) -> serenity::CreateEmbed {
+        embeds::error(
+            "Alistamento negado - Conta do Discord nova demais",
+            format!(
+                "A conta do Discord precisa ter pelo menos {MIN_DISCORD_AGE_DAYS} dias. Tente de novo depois."
+            ),
+        )
+        .field("Conta criada", self.created_display(), true)
+    }
+
+    pub fn created_display(&self) -> String {
+        format!(
+            "<t:{}:d> ({} dias)",
+            self.created_unix, self.account_age_days
+        )
+    }
+
+    pub fn joined_display(&self) -> String {
+        match (self.joined_unix, self.server_days) {
+            (Some(unix), Some(days)) => format!("<t:{unix}:d> ({days} dias)"),
+            _ => "Desconhecido".to_owned(),
+        }
+    }
 }
 
 async fn get_json<T: DeserializeOwned>(
@@ -429,6 +481,7 @@ pub fn log_embed(
     ctx: &serenity::Context,
     target: &serenity::Member,
     check: &RobloxCheck,
+    discord: &DiscordCheck,
     applied: &Applied,
     details: LogDetails<'_>,
 ) -> serenity::CreateEmbed {
@@ -477,13 +530,28 @@ pub fn log_embed(
         )
         .field("Amigos", check.friends.to_string(), true)
         .field("Badges", check.badges_display(), true)
+        .field("Conta do Discord criada", discord.created_display(), true)
+        .field("No servidor desde", discord.joined_display(), true)
+        .field(
+            "Avatar no Discord",
+            if discord.default_avatar {
+                "Padrão"
+            } else {
+                "Próprio"
+            },
+            true,
+        )
         .field("Cargos adicionados", roles, false)
         .field(
             "Cargo social?",
             if details.social_role { "Sim" } else { "Não" },
             true,
         )
-        .field("Verificação de alt", "Automática (aprovado)", true)
+        .field(
+            "Verificação de alt",
+            "Automática: ROBLOX e Discord aprovados",
+            true,
+        )
 }
 
 /// Publica o log e as boas-vindas. Falha vira aviso: o alistamento ja aconteceu.
@@ -563,9 +631,36 @@ mod tests {
             username: "teste".to_owned(),
             account_age_days: days,
             friends,
+            banned: false,
             badges: None,
             army: Ok(None),
         }
+    }
+
+    #[test]
+    fn conta_banida_nunca_passa() {
+        let mut banned = check(900, 50);
+        banned.banned = true;
+        assert!(!banned.is_likely_main());
+    }
+
+    fn discord(days: i64, bot: bool) -> DiscordCheck {
+        DiscordCheck {
+            created_unix: 0,
+            account_age_days: days,
+            joined_unix: None,
+            server_days: None,
+            default_avatar: true,
+            bot,
+        }
+    }
+
+    #[test]
+    fn discord_novo_ou_bot_e_recusado() {
+        assert!(discord(14, false).is_ok());
+        assert!(!discord(13, false).is_ok());
+        assert!(!discord(400, true).is_ok());
+        assert_eq!(discord(400, false).joined_display(), "Desconhecido");
     }
 
     #[test]

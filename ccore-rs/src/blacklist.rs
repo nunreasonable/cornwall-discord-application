@@ -52,7 +52,7 @@ pub struct Blacklist {
 }
 
 /// Minuscula e sem acento: "desgracado" sem cedilha pega "desgraçado".
-fn normalize(text: &str) -> String {
+pub(crate) fn normalize(text: &str) -> String {
     let plain: String = text.nfd().filter(|c| !is_combining_mark(*c)).collect();
     plain.nfc().collect::<String>().to_lowercase()
 }
@@ -60,7 +60,7 @@ fn normalize(text: &str) -> String {
 /// Palavra inteira nas pontas que sao letra ou digito: com "fascista" na
 /// lista, "antifascista" nao pode pegar. Ponta com pontuacao nao exige
 /// fronteira, senao o termo nunca casaria.
-fn contains_term(text: &str, term: &str) -> bool {
+pub(crate) fn contains_term(text: &str, term: &str) -> bool {
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
     let start_bound = term.chars().next().is_some_and(char::is_alphanumeric);
     let end_bound = term.chars().next_back().is_some_and(char::is_alphanumeric);

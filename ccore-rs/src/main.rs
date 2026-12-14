@@ -16,7 +16,7 @@ mod llm;
 #[cfg(ccore_local)]
 mod local;
 mod log_buffer;
-mod ownership;
+mod moderation;
 mod paginate;
 mod random;
 mod regiment;
@@ -181,6 +181,16 @@ async fn main() -> Result<(), Error> {
                 let audit = Arc::new(audit::store::AuditStore::new("data"));
                 audit::sync::spawn(http.clone(), data_config.clone(), audit.clone());
                 let github_token = Arc::new(tokio::sync::Mutex::default());
+
+                // Sem a secao (ou desligada), nada de moderacao roda.
+                if let Some(m) = moderation::init(
+                    data_config.moderation.as_ref(),
+                    &data_config.guild_ids,
+                    http.clone(),
+                ) {
+                    m.spawn_sweep(ctx.clone());
+                    info!("moderacao de perfil ligada");
+                }
 
                 // O dashboard e acessorio; o bot nao e. Porta ocupada ou config
                 // ruim vira log, e o bot segue.

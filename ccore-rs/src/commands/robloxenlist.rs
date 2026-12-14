@@ -7,7 +7,6 @@ use crate::{
     Context, Error,
     embeds::{self, truncate},
     enlistment::{self, LogDetails, cooldown_left},
-    ownership,
 };
 
 const COOLDOWN: Duration = Duration::from_secs(30);
@@ -252,112 +251,16 @@ pub async fn alistar_se(ctx: Context<'_>) -> Result<(), Error> {
         return Ok(());
     }
 
-    let author = ctx.author().id.get();
-    let code = ownership::issue(author, check.user_id);
-    let proof_id = format!("{prefix}:proof");
-    let proof_button = || {
-        vec![serenity::CreateActionRow::Buttons(vec![
-            serenity::CreateButton::new(proof_id.clone())
-                .label("Verifiquei")
-                .style(serenity::ButtonStyle::Success),
-        ])]
-    };
-    let ask = |note: Option<&str>| {
-        let mut text = format!(
-            "Para provar que a conta **{}** é sua, cole o código abaixo na descrição (bio) do perfil no ROBLOX, salve e clique em **Verifiquei**. O código vale {} minutos e você pode tirá-lo da bio depois.\n\n`{code}`",
-            check.username,
-            ownership::TTL.as_secs() / 60
-        );
-        if let Some(note) = note {
-            text.push_str("\n\n");
-            text.push_str(note);
-        }
-        serenity::EditInteractionResponse::new()
-            .embed(
-                serenity::CreateEmbed::new()
-                    .title("Confirme a posse da conta ROBLOX")
-                    .description(text)
-                    .colour(serenity::Colour::ORANGE),
-            )
-            .components(proof_button())
-    };
-    interaction.edit_response(ctx, ask(None)).await?;
-
-    loop {
-        let Some(press) = serenity::collector::ComponentInteractionCollector::new(ctx)
-            .filter({
-                let id = proof_id.clone();
-                move |press| press.data.custom_id == id
-            })
-            .author_id(ctx.author().id)
-            .timeout(ownership::TTL)
-            .await
-        else {
-            interaction
-                .edit_response(
-                    ctx,
-                    serenity::EditInteractionResponse::new()
-                        .embed(embeds::error(
-                            "Verificação expirada",
-                            "O código venceu. Rode `/alistar-se` de novo.",
-                        ))
-                        .components(vec![]),
-                )
-                .await?;
-            return Ok(());
-        };
-        press
-            .create_response(ctx, serenity::CreateInteractionResponse::Acknowledge)
-            .await?;
-
-        let bio = match enlistment::roblox_bio(&ctx.data().http, check.user_id).await {
-            Ok(bio) => bio,
-            Err(cause) => {
-                interaction.edit_response(ctx, ask(Some(&cause))).await?;
-                continue;
-            }
-        };
-        match ownership::check(author, check.user_id, &bio) {
-            ownership::Proof::Confirmed => break,
-            ownership::Proof::Missing => {
-                interaction
-                    .edit_response(
-                        ctx,
-                        ask(Some(
-                            "Não achei o código na descrição do perfil. Confira se salvou e tente de novo.",
-                        )),
-                    )
-                    .await?;
-            }
-            ownership::Proof::Expired | ownership::Proof::TooMany => {
-                interaction
-                    .edit_response(
-                        ctx,
-                        serenity::EditInteractionResponse::new()
-                            .embed(embeds::error(
-                                "Verificação encerrada",
-                                "O código venceu ou houve tentativas demais. Rode `/alistar-se` de novo.",
-                            ))
-                            .components(vec![]),
-                    )
-                    .await?;
-                return Ok(());
-            }
-        }
+    let discord = enlistment::DiscordCheck::of(&target);
+    if !discord.is_ok() {
+        reply(discord.denied_embed()).await?;
+        return Ok(());
     }
-    interaction
-        .edit_response(
-            ctx,
-            serenity::EditInteractionResponse::new()
-                .embed(
-                    serenity::CreateEmbed::new()
-                        .title("Posse confirmada")
-                        .description("Código encontrado no perfil. Alistando...")
-                        .colour(serenity::Colour::DARK_GREEN),
-                )
-                .components(vec![]),
-        )
-        .await?;
+
+    if let Some(denied) = crate::moderation::enlist_gate(sctx, &target, check.user_id).await {
+        reply(denied).await?;
+        return Ok(());
+    }
 
     let applied = enlistment::apply(
         sctx,
@@ -373,6 +276,7 @@ pub async fn alistar_se(ctx: Context<'_>) -> Result<(), Error> {
         sctx,
         &target,
         &check,
+        &discord,
         &applied,
         LogDetails {
             executor: ctx.author().mention().to_string(),
@@ -384,10 +288,6 @@ pub async fn alistar_se(ctx: Context<'_>) -> Result<(), Error> {
                 ("Idioma", language.to_owned()),
                 ("Pertence a outros grupos?", groups.to_owned()),
                 ("Quem recrutou?", recruiter),
-                (
-                    "Posse da conta",
-                    "Confirmada pelo código no perfil".to_owned(),
-                ),
             ],
         },
     );

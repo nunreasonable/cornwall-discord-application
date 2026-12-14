@@ -49,6 +49,8 @@ pub struct Config {
     pub message_blacklist: Option<BlacklistConfig>,
     /// IA local (llama.cpp). Sem a secao, o bot nem oferece o "-ia on".
     pub llm: Option<LlmConfig>,
+    /// Moderacao de perfil em background. Sem a secao, nada roda.
+    pub moderation: Option<ModerationConfig>,
 }
 
 /// Debug sem segredo: um `{config:?}` perdido num log nao pode vazar o token.
@@ -124,6 +126,54 @@ impl std::fmt::Debug for LlmConfig {
         f.debug_struct("LlmConfig")
             .field("base_url", &self.base_url)
             .field("service", &self.service)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<oculto>"))
+            .finish_non_exhaustive()
+    }
+}
+
+/// Moderacao de perfil: texto sem IA e imagens por um modelo de visao local.
+#[derive(Clone, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ModerationConfig {
+    pub enabled: bool,
+    /// llama-server de visao (ccore-vision).
+    pub endpoint: String,
+    /// A mesma do --api-key-file do llama-server. Vazia: sem cabecalho.
+    pub api_key: Option<String>,
+    /// Canal que recebe os alertas. 0: sem alertas (so a acao automatica).
+    pub alert_channel_id: u64,
+    /// Unica porta de entrada do /moderacao e dos botoes. Vazia: ninguem.
+    pub admin_user_ids: Vec<u64>,
+    pub auto_timeout_hours: u64,
+    /// Confianca minima para agir sem a staff (explicito ou odio).
+    pub auto_min_confidence: f64,
+    /// De quantas em quantas horas varre os membros. 0 desliga.
+    pub sweep_hours: u64,
+    /// Termos extras do grupo "ofensa grave" (alem da n-word, que e fixa).
+    pub grave_terms: Vec<String>,
+}
+
+impl Default for ModerationConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            endpoint: "http://127.0.0.1:9932".to_owned(),
+            api_key: None,
+            alert_channel_id: 0,
+            admin_user_ids: Vec::new(),
+            auto_timeout_hours: 24,
+            auto_min_confidence: 0.85,
+            sweep_hours: 24,
+            grave_terms: Vec::new(),
+        }
+    }
+}
+
+impl std::fmt::Debug for ModerationConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ModerationConfig")
+            .field("enabled", &self.enabled)
+            .field("endpoint", &self.endpoint)
             .field("api_key", &self.api_key.as_ref().map(|_| "<oculto>"))
             .finish_non_exhaustive()
     }
@@ -350,6 +400,15 @@ mod tests {
     fn debug_nao_mostra_o_token() {
         let config = Config::parse(r#"{ "token": "segredo-real" }"#).unwrap();
         assert!(!format!("{config:?}").contains("segredo-real"));
+    }
+
+    #[test]
+    fn debug_da_moderacao_nao_mostra_a_chave() {
+        let config: ModerationConfig =
+            serde_json::from_str(r#"{ "enabled": true, "apiKey": "chave-real" }"#).unwrap();
+        assert!(config.enabled);
+        assert_eq!(config.auto_timeout_hours, 24);
+        assert!(!format!("{config:?}").contains("chave-real"));
     }
 
     #[test]

@@ -1192,17 +1192,39 @@ pub async fn enlist(d: &Dashboard, req: &mut Req) -> Reply {
         );
     }
 
-    tracing::warn!(
-        "alistamento sem prova de posse da conta ROBLOX: {} alistou {user_id} como {} ({}) pelo painel",
-        session.user_id,
-        check.username,
-        check.user_id
-    );
+    let discord = enlistment::DiscordCheck::of(&member);
+    if !discord.is_ok() {
+        return ok(
+            200,
+            json!({
+                "ok": false,
+                "approved": false,
+                "reason": "Conta do Discord nova demais (ou é bot).",
+                "discordAccountAgeDays": discord.account_age_days,
+            }),
+        );
+    }
+
+    if crate::moderation::enlist_gate(ctx, &member, check.user_id)
+        .await
+        .is_some()
+    {
+        return ok(
+            200,
+            json!({
+                "ok": false,
+                "approved": false,
+                "reason": "Perfil recusado pela moderação automática (nome, avatar ou conta ROBLOX).",
+            }),
+        );
+    }
+
     let applied = enlistment::apply(ctx, guild, &member, config, social_role, None).await;
     let log = enlistment::log_embed(
         ctx,
         &member,
         &check,
+        &discord,
         &applied,
         LogDetails {
             executor: format!("<@{}> (dashboard)", session.user_id),
@@ -1210,10 +1232,7 @@ pub async fn enlist(d: &Dashboard, req: &mut Req) -> Reply {
             social_role,
             title: "12° Regiment - Recruit Log",
             description: "Registro de alistamento realizado com sucesso.",
-            extra_fields: vec![(
-                "Posse da conta",
-                "Dispensada (alistamento pelo painel)".to_owned(),
-            )],
+            extra_fields: vec![],
         },
     );
     let announce_warnings = enlistment::announce(ctx, guild, config, log, &member).await;

@@ -16,6 +16,23 @@ pub async fn handle(
         }
         return Ok(());
     }
+    match event {
+        serenity::FullEvent::GuildMemberAddition { new_member } => {
+            crate::moderation::on_member_add(ctx, new_member);
+            return Ok(());
+        }
+        serenity::FullEvent::GuildMemberUpdate { event, .. } => {
+            crate::moderation::on_member_update(ctx, event);
+            return Ok(());
+        }
+        serenity::FullEvent::InteractionCreate {
+            interaction: serenity::Interaction::Component(press),
+        } if press.data.custom_id.starts_with("mod:") => {
+            crate::moderation::on_component(ctx, press).await;
+            return Ok(());
+        }
+        _ => {}
+    }
     let serenity::FullEvent::Message { new_message: msg } = event else {
         return Ok(());
     };

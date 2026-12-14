@@ -62,14 +62,20 @@ pub async fn enlistuser(
         return Ok(());
     }
 
-    tracing::warn!(
-        "alistamento sem prova de posse da conta ROBLOX: {} alistou {} como {} ({}) pelo /enlistuser",
-        ctx.author().id,
-        target.user.id,
-        check.username,
-        check.user_id
-    );
+    // A staff alistando nao dispensa a checagem de alt do Discord.
+    let discord = enlistment::DiscordCheck::of(&target);
+    if !discord.is_ok() {
+        ctx.send(CreateReply::default().embed(discord.denied_embed()))
+            .await?;
+        return Ok(());
+    }
+
     let sctx = ctx.serenity_context();
+    if let Some(denied) = crate::moderation::enlist_gate(sctx, &target, check.user_id).await {
+        ctx.send(CreateReply::default().embed(denied)).await?;
+        return Ok(());
+    }
+
     let applied = enlistment::apply(
         sctx,
         guild_id,
@@ -84,6 +90,7 @@ pub async fn enlistuser(
         sctx,
         &target,
         &check,
+        &discord,
         &applied,
         LogDetails {
             executor: ctx.author().mention().to_string(),
@@ -91,10 +98,7 @@ pub async fn enlistuser(
             social_role,
             title: "12° Regiment - Recruit Log",
             description: "Registro de alistamento realizado com sucesso.",
-            extra_fields: vec![(
-                "Posse da conta",
-                "Dispensada (alistamento pela staff)".to_owned(),
-            )],
+            extra_fields: vec![],
         },
     );
 
