@@ -542,6 +542,16 @@ mod tests {
     }
 
     #[test]
+    fn exemplo_le_a_checagem_de_alt() {
+        let text = include_str!("../config/config.example.jsonc");
+        let config: Config = serde_json::from_reader(StripComments::new(text.as_bytes())).unwrap();
+        let alt = config.alt_check.expect("secao altCheck no exemplo");
+        assert!(!alt.enabled);
+        assert_eq!(alt.retention_hours, 4);
+        assert_eq!(alt.blacklist_lists, ["Blacklist"]);
+    }
+
+    #[test]
     fn recusa_token_vazio() {
         assert!(Config::parse(r#"{ "token": "  " }"#).is_err());
     }

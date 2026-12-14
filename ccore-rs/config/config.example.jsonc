@@ -132,5 +132,42 @@
         "autoMinConfidence": 0.85,
         "sweepHours": 24,
         "graveTerms": []
+    },
+
+    // Checagem de alt do /alistar-se contra a blacklist do quadro do Trello.
+    //
+    // PROVA (nega na hora, mensagem neutra): o id do Discord num card, ou um
+    // Roblox vinculado (Sollarety ou Bloxlink) cujo id ou nome antigo esta
+    // num card. Falha de qualquer consulta libera o alistamento.
+    // SUSPEITA (depois de alistado): compara com as contas da blacklist que
+    // tem algum ponto de contato e so chama a staff se MAIS DA METADE das
+    // comparacoes der positivo. Remover/Ignorar: so quem tem staffRoleId.
+    //
+    // Chaves e o quadro NUNCA vao aqui: ficam no ambiente ou no envFile
+    // (KEY=VALUE, chmod 600; o ambiente ganha do arquivo):
+    //   CCORE_TRELLO_BOARD          id do quadro (obrigatorio)
+    //   CCORE_TRELLO_KEY/_TOKEN     opcionais (quadro publico dispensa)
+    //   CCORE_TRELLO_TTL_MIN        cache do quadro, padrao 10
+    //   CCORE_BLOXLINK_KEY          chave do servidor no Bloxlink
+    //   CCORE_ROBLOX_OPENCLOUD_KEY  Open Cloud, escopo user.social:read
+    //   CCORE_ROBLOX_COOKIE         cookie de conta, liga a comparacao de
+    //                               amigos (opcional, nao recomendado)
+    //   CCORE_BRAVE_KEY             Brave Search (so busca o id numerico)
+    // Comparacao sem chave fica desligada e nao entra na conta da maioria.
+    //
+    // sollaretySocket: o mesmo caminho do robloxVerify.linkSocket do
+    // Sollarety (os dois bots rodando com o mesmo usuario). Vazio: so Bloxlink.
+    // Registros (negacoes e suspeitas) somem depois de retentionHours.
+    "altCheck": {
+        "enabled": false,
+        "envFile": "~/.config/ccore/altcheck.env",
+        "blacklistLists": ["Blacklist"],
+        "whitelistLists": ["Whitelist"],
+        "sollaretySocket": "",
+        "reviewChannelId": 0,
+        "staffRoleId": 0,
+        "retentionHours": 4,
+        "suspicion": true,
+        "maxCandidates": 5
     }
 }
