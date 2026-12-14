@@ -4,12 +4,14 @@
 //! - `trello`: o quadro, so leitura e com cache
 //! - `links`: Roblox ID provado pelo Sollarety ou pelo Bloxlink
 //! - `evidence`: a PROVA que nega o alistamento (pura)
+//! - `compare`: a bateria de SUSPEITA, pela maioria (pura)
 //! - `sources`: dados publicos consultados, so por API oficial
 //! - `review`: registro de 4 h e as mensagens da staff
 //!
 //! Falha de qualquer consulta (Trello, Roblox, Sollarety, Bloxlink) nunca
 //! nega: falso positivo e pior que falso negativo.
 
+pub mod compare;
 pub mod evidence;
 pub mod links;
 pub mod review;
