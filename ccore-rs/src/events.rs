@@ -25,6 +25,15 @@ pub async fn handle(
             crate::moderation::on_member_update(ctx, event);
             return Ok(());
         }
+        serenity::FullEvent::GuildBanAddition {
+            guild_id,
+            banned_user,
+        } => {
+            if let Some(alt) = crate::altcheck::get() {
+                crate::altcheck::snapshot::on_ban(alt, *guild_id, banned_user).await;
+            }
+            return Ok(());
+        }
         serenity::FullEvent::InteractionCreate {
             interaction: serenity::Interaction::Component(press),
         } if press.data.custom_id.starts_with("mod:") => {

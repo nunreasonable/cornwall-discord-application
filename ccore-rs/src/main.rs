@@ -69,6 +69,8 @@ pub type Context<'a> = poise::Context<'a, Data, Error>;
 /// Os intents do bot em C#, mais os estados de voz que o TTS usa.
 const INTENTS: serenity::GatewayIntents = serenity::GatewayIntents::GUILDS
     .union(serenity::GatewayIntents::GUILD_MEMBERS)
+    // Eventos de ban (nao privilegiado): a foto do ban da checagem de alt.
+    .union(serenity::GatewayIntents::GUILD_MODERATION)
     .union(serenity::GatewayIntents::GUILD_MESSAGES)
     .union(serenity::GatewayIntents::DIRECT_MESSAGES)
     .union(serenity::GatewayIntents::MESSAGE_CONTENT)

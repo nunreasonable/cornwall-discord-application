@@ -7,6 +7,7 @@
 //! - `compare`: a bateria de SUSPEITA, pela maioria (pura)
 //! - `sources`: dados publicos consultados, so por API oficial
 //! - `review`: registro de 4 h e as mensagens da staff
+//! - `snapshot`: nome e avatar do momento do ban de quem esta na lista
 //!
 //! Falha de qualquer consulta (Trello, Roblox, Sollarety, Bloxlink) nunca
 //! nega: falso positivo e pior que falso negativo.
@@ -16,6 +17,7 @@ pub mod evidence;
 pub mod links;
 pub mod review;
 pub mod secrets;
+pub mod snapshot;
 pub mod sources;
 pub mod trello;
 
