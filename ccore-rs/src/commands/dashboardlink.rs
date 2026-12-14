@@ -9,7 +9,7 @@ async fn say(ctx: Context<'_>, text: impl Into<String>) -> Result<(), Error> {
 }
 
 /// Gera um código de login único para o dashboard administrativo.
-#[poise::command(slash_command)]
+#[poise::command(slash_command, user_cooldown = 10)]
 pub async fn dashboardlink(ctx: Context<'_>) -> Result<(), Error> {
     let Some(dashboard) = ctx.data().dashboard.clone() else {
         return say(ctx, "❌ Dashboard indisponível no momento.").await;

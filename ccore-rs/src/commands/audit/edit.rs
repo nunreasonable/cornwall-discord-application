@@ -248,9 +248,14 @@ async fn edit_entry(ctx: Context<'_>, before: AuditEntry, scope: Scope) -> Resul
     };
 
     let new_name = name.trim().to_owned();
-    if new_name.is_empty() || new_name.chars().count() > 32 || new_name.contains(',') {
+    if new_name.is_empty()
+        || new_name.chars().count() > 32
+        || new_name.contains(',')
+        || embeds::has_hidden_chars(&new_name)
+    {
         return fail(
-            "O nome precisa ter entre 1 e 32 caracteres e não pode conter vírgula.".to_owned(),
+            "O nome precisa ter entre 1 e 32 caracteres, sem vírgula nem caractere invisível."
+                .to_owned(),
         )
         .await;
     }

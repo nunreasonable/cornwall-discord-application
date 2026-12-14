@@ -1,0 +1,39 @@
+#!/sbin/openrc-run
+# ccore - chavinhoCORE Discord bot (versao endurecida do /etc/init.d/ccore-bot).
+# O OpenRC nao tem ProtectSystem/ProtectHome/PrivateTmp/ReadWritePaths do
+# systemd. O que ele tem: no_new_privs, umask, capabilities, rc_ulimit e cgroup.
+# Para isolar o sistema de arquivos de verdade seria preciso um wrapper com
+# bwrap ou unshare em command=; isso muda o servico e fica para outra etapa.
+description="ccore - chavinhoCORE Discord bot"
+supervisor=supervise-daemon
+command_user="daeese:daeese"
+directory="/home/daeese/daeesewrkspc/cornwall-discord-application-rust/ccore-rs"
+command="/home/daeese/daeesewrkspc/cornwall-discord-application-rust/ccore-rs/target/release/ccore"
+output_log="/var/log/ccore-bot.log"
+error_log="/var/log/ccore-bot.log"
+respawn_delay=10
+respawn_max=0
+supervise_daemon_args="--env RUST_LOG=info --env HOME=/home/daeese"
+retry="SIGINT/30/SIGKILL/5"
+
+# Nenhum setuid/setgid ou capacidade de arquivo ganha privilegio (espeak-ng e
+# o ffmpeg/yt-dlp do bot rodam normalmente).
+no_new_privs=yes
+# Arquivos novos (config, data, logs) nascem 0600/0700.
+umask=077
+# Sem capacidades ambientes extras: o bot nao precisa de nenhuma.
+capabilities="^"
+# Descritores abertos e sem core dump (o core levaria o token da memoria).
+# Nao limite -u: o limite de processos vale para o usuario inteiro.
+rc_ulimit="-n 4096 -c 0"
+
+depend() {
+	need net
+	after dns chronyd
+}
+
+start_pre() {
+	checkpath -f -m 0640 -o daeese:daeese "${output_log}"
+	# Espera o Discord responder por HTTPS (mesmo gate do ExecStartPre do Fedora).
+	timeout 85 runuser -u daeese -- bash /home/daeese/daeesewrkspc/cornwall-discord-application-rust/wait-for-discord.sh || true
+}

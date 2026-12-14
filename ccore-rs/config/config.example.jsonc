@@ -85,7 +85,8 @@
     // IA local (llama.cpp, ccore-llm.service na raiz do repositorio). Sempre
     // comeca desligada; liga com "-ia on" (so operatorUserIds).
     // channelIds vazio = qualquer canal. idleOffMinutes 0 = nunca desliga sozinha.
-    // Opcionais: baseUrl, service, systemPrompt.
+    // Opcionais: baseUrl, service, systemPrompt, apiKey (a mesma do --api-key-file
+    // do llama-server; sem ela, nenhum cabecalho Authorization).
     "llm": {
         "operatorUserIds": [],
         "channelIds": [],

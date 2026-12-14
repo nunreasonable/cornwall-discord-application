@@ -70,6 +70,11 @@ pub async fn config(d: &Dashboard, _req: &mut Req) -> Reply {
     )
 }
 
+/// O painel pede um `state` do bot antes de mandar a pessoa ao Discord.
+pub async fn new_state(d: &Dashboard, _req: &mut Req) -> Reply {
+    ok(200, json!({ "state": d.gate.issue_oauth_state() }))
+}
+
 pub async fn login(d: &Dashboard, req: &mut Req) -> Reply {
     // A mesma trava do login por codigo.
     if let Err(wait) = d.gate.login_attempt(&req.headers, req.peer) {
@@ -89,6 +94,14 @@ pub async fn login(d: &Dashboard, req: &mut Req) -> Reply {
     else {
         return err(400, "code é obrigatório.");
     };
+
+    let state = body.trimmed("state").unwrap_or_default();
+    if state.is_empty() || state.len() > 100 || !d.gate.take_oauth_state(&state) {
+        return err(
+            400,
+            "O retorno do Discord não confere. Tente entrar de novo.",
+        );
+    }
 
     let core = d.auth.read().await.core;
     let secret = core.discord_client_secret.trim();

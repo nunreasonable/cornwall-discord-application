@@ -24,6 +24,9 @@ use crate::{
 };
 
 const SUMMARY_COOLDOWN: Duration = Duration::from_secs(60);
+const TRANSLATE_COOLDOWN: Duration = Duration::from_secs(5);
+/// Mensagem de Nitro passa de 2000; o contexto do modelo e pequeno.
+const MAX_TRANSLATE: usize = 2000;
 /// ~3500 tokens: cabe com folga no contexto de cada slot do llama-server.
 const MAX_TRANSCRIPT: usize = 12000;
 const MAX_TRANSCRIPT_LINE: usize = 600;
@@ -72,9 +75,17 @@ pub async fn traduzir(ctx: Context<'_>, msg: serenity::Message) -> Result<(), Er
     if text.is_empty() {
         return say_private(ctx, "Essa mensagem não tem texto para traduzir.").await;
     }
+    if let Some(wait) = llm.claim("traduzir", ctx.author().id.get(), TRANSLATE_COOLDOWN) {
+        return say_private(
+            ctx,
+            format!("Espera {}s para traduzir outra.", wait.as_secs().max(1)),
+        )
+        .await;
+    }
+    let text = truncate(text, MAX_TRANSLATE);
     ctx.defer_ephemeral().await?;
 
-    let target = if llm::is_english(text) {
+    let target = if llm::is_english(&text) {
         "português do Brasil"
     } else {
         "inglês"
@@ -84,7 +95,7 @@ pub async fn traduzir(ctx: Context<'_>, msg: serenity::Message) -> Result<(), Er
          tom, as gírias e a formatação. Responda só com a tradução, sem aspas, \
          comentários ou explicações. {RULES}"
     );
-    let reply = match llm.ask(&system, text, 800, None).await {
+    let reply = match llm.ask(&system, &text, 800, None).await {
         Ok(translation) => truncate(&translation, 1900),
         Err(e) => e.user_message().to_owned(),
     };
@@ -550,6 +561,9 @@ pub async fn anuncio(
         ctx.send(CreateReply::default().embed(denied).ephemeral(true))
             .await?;
         return Ok(());
+    }
+    if !staff::can_post_in(ctx, &canal).await {
+        return say_private(ctx, "Você não pode ver e escrever nesse canal.").await;
     }
     let llm = match ready(ctx) {
         Ok(llm) => llm,

@@ -6,8 +6,8 @@
 use std::{
     collections::HashMap,
     process::Stdio,
-    sync::{Mutex, OnceLock},
-    time::Duration,
+    sync::{LazyLock, Mutex, OnceLock},
+    time::{Duration, Instant},
 };
 
 use poise::serenity_prelude as serenity;
@@ -21,6 +21,35 @@ const MAX_CHARS: usize = 200;
 /// Fila cheia: a mensagem nova fica de fora em vez de atrasar todo mundo.
 const MAX_QUEUE: usize = 5;
 const SPEAK_LIMIT: Duration = Duration::from_secs(10);
+/// Quantos espeak-ng rodam ao mesmo tempo: mensagem demais nao vira processo demais.
+const MAX_SPEAKING: usize = 2;
+/// Intervalo minimo entre duas mensagens da mesma pessoa lidas em voz alta.
+const MIN_GAP: Duration = Duration::from_millis(1500);
+const MAX_TRACKED: usize = 1024;
+
+static SPEAKING: LazyLock<tokio::sync::Semaphore> =
+    LazyLock::new(|| tokio::sync::Semaphore::new(MAX_SPEAKING));
+
+/// Ultima mensagem lida de cada pessoa.
+fn last_read() -> &'static Mutex<HashMap<u64, Instant>> {
+    static LAST: OnceLock<Mutex<HashMap<u64, Instant>>> = OnceLock::new();
+    LAST.get_or_init(Mutex::default)
+}
+
+/// true quando a pessoa mandou outra mensagem cedo demais; senao marca agora.
+fn too_soon(map: &mut HashMap<u64, Instant>, user: u64, now: Instant) -> bool {
+    if map.len() > MAX_TRACKED {
+        map.retain(|_, at| now.duration_since(*at) < MIN_GAP);
+    }
+    if map
+        .get(&user)
+        .is_some_and(|at| now.duration_since(*at) < MIN_GAP)
+    {
+        return true;
+    }
+    map.insert(user, now);
+    false
+}
 
 pub enum Joined {
     Now,
@@ -144,6 +173,19 @@ pub async fn on_message(ctx: &serenity::Context, msg: &serenity::Message, prefix
     if text.is_empty() {
         return;
     }
+    if call.lock().await.queue().len() >= MAX_QUEUE {
+        return;
+    }
+    if too_soon(
+        &mut last_read().lock().unwrap_or_else(|e| e.into_inner()),
+        msg.author.id.get(),
+        Instant::now(),
+    ) {
+        return;
+    }
+    let Ok(_permit) = SPEAKING.try_acquire() else {
+        return;
+    };
 
     let speaker = msg
         .member
@@ -304,6 +346,16 @@ mod tests {
         assert!(!looks_english("não sei"));
         assert!(!looks_english("ok"));
         assert!(!looks_english("o mano is muito bom"));
+    }
+
+    #[test]
+    fn mensagens_seguidas_da_mesma_pessoa_sao_puladas() {
+        let mut map = HashMap::new();
+        let t0 = Instant::now();
+        assert!(!too_soon(&mut map, 1, t0));
+        assert!(too_soon(&mut map, 1, t0 + Duration::from_millis(500)));
+        assert!(!too_soon(&mut map, 2, t0 + Duration::from_millis(500)));
+        assert!(!too_soon(&mut map, 1, t0 + MIN_GAP));
     }
 
     #[test]

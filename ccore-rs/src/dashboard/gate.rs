@@ -19,6 +19,7 @@ use super::auth::CoreConfig;
 pub const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 pub const MAX_IN_FLIGHT: usize = 64;
+const MAX_SESSIONS_PER_USER: usize = 8;
 const LOGIN_LIMIT: u32 = 10;
 const LOGIN_WINDOW: Duration = Duration::from_secs(5 * 60);
 pub const ROUTE_BUDGET: u32 = 30;
@@ -35,6 +36,8 @@ const CLIENT_WINDOW: Duration = Duration::from_secs(60);
 const MAX_KEYS: usize = 4096;
 /// A limpeza varre sessoes e limitadores; nao precisa rodar a cada requisicao.
 const CLEANUP_EVERY: Duration = Duration::from_secs(30);
+const OAUTH_STATE_TTL: Duration = Duration::from_secs(10 * 60);
+const MAX_OAUTH_STATES: usize = 1024;
 
 const TUNNEL_HEADER: &str = "x-ccore-tunnel";
 
@@ -191,6 +194,7 @@ pub struct Gate {
     pub in_flight: Arc<Semaphore>,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     codes: Mutex<HashMap<String, PendingCode>>,
+    oauth_states: Mutex<Vec<(String, Instant)>>,
     login: Buckets,
     routes: Buckets,
     clients: Buckets,
@@ -205,6 +209,7 @@ impl Gate {
             in_flight: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
             sessions: Mutex::default(),
             codes: Mutex::default(),
+            oauth_states: Mutex::default(),
             login: Buckets::new(LOGIN_WINDOW),
             routes: Buckets::new(ROUTE_WINDOW),
             clients: Buckets::new(CLIENT_WINDOW),
@@ -237,7 +242,7 @@ impl Gate {
             return false;
         };
         let (a, b) = (supplied.as_bytes(), self.tunnel_secret.as_bytes());
-        a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+        constant_eq(a, b)
     }
 
     /// Veio pela Cloudflare sem o segredo do Worker: alguem chamou o hostname
@@ -331,6 +336,41 @@ impl Gate {
         codes.remove(&code.trim().to_uppercase())
     }
 
+    /// Novo `state` do login com o Discord: o bot sorteia e guarda, o painel so
+    /// repassa. Cheio, sai o mais antigo.
+    pub fn issue_oauth_state(&self) -> String {
+        let state = URL_SAFE_NO_PAD.encode(random_bytes::<32>());
+        let mut states = lock(&self.oauth_states);
+        let now = Instant::now();
+        states.retain(|(_, at)| now.saturating_duration_since(*at) < OAUTH_STATE_TTL);
+        if states.len() >= MAX_OAUTH_STATES {
+            states.remove(0);
+        }
+        states.push((state.clone(), now));
+        state
+    }
+
+    /// Consome o `state`: vale uma vez, ate 10 minutos. Compara todos em tempo
+    /// fixo, sem parar no primeiro que bate.
+    pub fn take_oauth_state(&self, supplied: &str) -> bool {
+        let mut states = lock(&self.oauth_states);
+        let now = Instant::now();
+        states.retain(|(_, at)| now.saturating_duration_since(*at) < OAUTH_STATE_TTL);
+        let mut found = None;
+        for (i, (state, _)) in states.iter().enumerate() {
+            if constant_eq(state.as_bytes(), supplied.as_bytes()) {
+                found = Some(i);
+            }
+        }
+        match found {
+            Some(i) => {
+                states.swap_remove(i);
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn open_session(
         &self,
         pending: PendingCode,
@@ -352,7 +392,22 @@ impl Gate {
             }),
             refresh: tokio::sync::Mutex::default(),
         });
-        lock(&self.sessions).insert(session.token.clone(), session.clone());
+        let mut sessions = lock(&self.sessions);
+        // Um login a cada poucos segundos nao pode encher a memoria: acima do
+        // teto, sai a sessao mais antiga da mesma pessoa.
+        let mut mine: Vec<(String, DateTime<Utc>)> = sessions
+            .values()
+            .filter(|s| s.user_id == session.user_id)
+            .map(|s| (s.token.clone(), s.expires_at))
+            .collect();
+        if mine.len() >= MAX_SESSIONS_PER_USER {
+            mine.sort_by_key(|(_, expires)| *expires);
+            let excess = mine.len() + 1 - MAX_SESSIONS_PER_USER;
+            for (token, _) in mine.into_iter().take(excess) {
+                sessions.remove(&token);
+            }
+        }
+        sessions.insert(session.token.clone(), session.clone());
         session
     }
 
@@ -393,6 +448,10 @@ impl Gate {
         self.routes.prune(now);
         self.clients.prune(now);
     }
+}
+
+fn constant_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 fn random_bytes<const N: usize>() -> [u8; N] {
@@ -446,6 +505,24 @@ pub fn group_ipv6(ip: &str) -> String {
 mod tests {
     use super::*;
     use axum::http::HeaderValue;
+
+    #[test]
+    fn state_do_oauth_vale_uma_vez() {
+        let gate = Gate::new(HashSet::new(), "");
+        let state = gate.issue_oauth_state();
+        assert!(!gate.take_oauth_state(""));
+        assert!(!gate.take_oauth_state("inventado"));
+        assert!(gate.take_oauth_state(&state));
+        assert!(!gate.take_oauth_state(&state));
+    }
+
+    #[test]
+    fn state_do_oauth_vencido_e_recusado() {
+        let gate = Gate::new(HashSet::new(), "");
+        let state = gate.issue_oauth_state();
+        lock(&gate.oauth_states)[0].1 = Instant::now() - OAUTH_STATE_TTL - Duration::from_secs(1);
+        assert!(!gate.take_oauth_state(&state));
+    }
 
     fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
         let mut map = HeaderMap::new();
@@ -603,6 +680,39 @@ mod tests {
         let auth = headers(&[("authorization", &format!("bearer {}", session.token))]);
         assert_eq!(gate.session(&auth).unwrap().user_id, 1);
         assert!(gate.route_budget(&auth, None, "/api/dm").is_ok());
+    }
+
+    #[test]
+    fn sessoes_por_pessoa_tem_teto() {
+        let gate = Gate::new(HashSet::new(), "");
+        let open = |user_id: u64| {
+            gate.open_session(
+                PendingCode {
+                    user_id,
+                    username: String::new(),
+                    avatar_url: String::new(),
+                    expires_at: Utc::now(),
+                },
+                1,
+                None,
+                chrono::Duration::minutes(5),
+                Duration::from_secs(300),
+            )
+        };
+        let tokens: Vec<String> = (0..MAX_SESSIONS_PER_USER + 3)
+            .map(|_| open(1).token.clone())
+            .collect();
+        let other = open(2);
+        let alive = |token: &str| {
+            gate.session(&headers(&[("authorization", &format!("Bearer {token}"))]))
+                .is_some()
+        };
+        assert_eq!(
+            tokens.iter().filter(|t| alive(t)).count(),
+            MAX_SESSIONS_PER_USER
+        );
+        assert!(alive(tokens.last().unwrap()));
+        assert!(alive(&other.token));
     }
 
     #[test]

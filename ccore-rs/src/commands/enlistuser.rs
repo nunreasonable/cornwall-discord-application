@@ -62,6 +62,13 @@ pub async fn enlistuser(
         return Ok(());
     }
 
+    tracing::warn!(
+        "alistamento sem prova de posse da conta ROBLOX: {} alistou {} como {} ({}) pelo /enlistuser",
+        ctx.author().id,
+        target.user.id,
+        check.username,
+        check.user_id
+    );
     let sctx = ctx.serenity_context();
     let applied = enlistment::apply(
         sctx,
@@ -84,7 +91,10 @@ pub async fn enlistuser(
             social_role,
             title: "12° Regiment - Recruit Log",
             description: "Registro de alistamento realizado com sucesso.",
-            extra_fields: Vec::new(),
+            extra_fields: vec![(
+                "Posse da conta",
+                "Dispensada (alistamento pela staff)".to_owned(),
+            )],
         },
     );
 
@@ -92,9 +102,10 @@ pub async fn enlistuser(
 
     // Quem alista precisa ver o que faltou mesmo tendo dado certo no geral.
     for warning in applied.warnings.iter().chain(&announce_warnings) {
-        ctx.channel_id()
-            .say(ctx, format!("⚠️ **Aviso**: {warning}"))
-            .await?;
+        let notice = serenity::CreateMessage::new()
+            .content(format!("⚠️ **Aviso**: {warning}"))
+            .allowed_mentions(serenity::CreateAllowedMentions::new());
+        ctx.channel_id().send_message(ctx, notice).await?;
     }
 
     let description = if check.badges.is_some() {

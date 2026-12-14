@@ -1,0 +1,6 @@
+# /etc/conf.d/ccore-llm - ajuste ao seu llama.cpp.
+llama_server="/home/daeese/.local/opt/llama.cpp/current/llama-server"
+ld_library_path="/home/daeese/.local/opt/llama.cpp/current"
+model="/home/daeese/.local/share/ccore-llm/models/Qwen3.6-35B-A3B-UD-IQ4_XS.gguf"
+api_key_file="/home/daeese/.config/ccore-llm/api-key"
+# rc_cgroup_settings="memory.max 25G"

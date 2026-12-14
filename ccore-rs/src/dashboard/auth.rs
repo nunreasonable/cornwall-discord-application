@@ -22,7 +22,7 @@ pub const DEFAULT_LISTEN: &str = "http://127.0.0.1:5056/";
 
 /// O nucleo do dashboard_auth.json. A ordem dos campos e a do C#, para o
 /// arquivo regravado continuar igual ao que ja existe.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CoreConfig {
     #[serde(deserialize_with = "or_default")]
@@ -69,6 +69,18 @@ pub struct CoreConfig {
     pub link_code_lifetime_minutes: i64,
     #[serde(deserialize_with = "or_default")]
     pub session_lifetime_minutes: i64,
+}
+
+/// Debug sem segredo: o client secret e o segredo do tunnel nao saem em log.
+impl std::fmt::Debug for CoreConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CoreConfig")
+            .field("listen_url", &self.listen_url)
+            .field("guild_id", &self.guild_id)
+            .field("tunnel_secret", &"<oculto>")
+            .field("discord_client_secret", &"<oculto>")
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for CoreConfig {
@@ -547,7 +559,16 @@ async fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> 
     let tmp = PathBuf::from(tmp);
 
     let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    let mut file = tokio::fs::File::create(&tmp).await.map_err(fail)?;
+    // Ja nasce 0600: o arquivo tem o client secret e o segredo do tunnel, e
+    // chmod depois deixava uma janela legivel por outros usuarios.
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)
+        .await
+        .map_err(fail)?;
     file.write_all(text.as_bytes()).await.map_err(fail)?;
     file.sync_all().await.map_err(fail)?;
     tokio::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))

@@ -22,7 +22,7 @@ pub async fn exercito(_ctx: Context<'_>) -> Result<(), Error> {
 }
 
 /// Total de membros e de oficiais do British Army, pelo portal do exército.
-#[poise::command(slash_command)]
+#[poise::command(slash_command, user_cooldown = 5)]
 async fn numeros(ctx: Context<'_>) -> Result<(), Error> {
     ctx.defer().await?;
     let embed = match british_army::stats(&ctx.data().http).await {
@@ -53,7 +53,7 @@ async fn numeros(ctx: Context<'_>) -> Result<(), Error> {
 }
 
 /// Mostra se uma conta ROBLOX está no British Army e com qual patente.
-#[poise::command(slash_command)]
+#[poise::command(slash_command, user_cooldown = 5)]
 async fn membro(
     ctx: Context<'_>,
     #[description = "Username do ROBLOX"] roblox_username: String,
@@ -85,7 +85,7 @@ async fn membro(
 }
 
 /// Compara as patentes da auditoria com as do grupo British Army.
-#[poise::command(slash_command)]
+#[poise::command(slash_command, user_cooldown = 30)]
 async fn conferir(ctx: Context<'_>) -> Result<(), Error> {
     ctx.defer_ephemeral().await?;
     if let Some(denied) = staff::check(ctx).await {

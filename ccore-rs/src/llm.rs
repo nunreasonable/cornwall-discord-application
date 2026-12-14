@@ -36,6 +36,8 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_REPLY: usize = 1900;
 /// Conversa com a Sol esquecida aberta fecha sozinha depois disto.
 const SOL_IDLE: Duration = Duration::from_secs(30 * 60);
+/// Acima disto os mapas de intervalo por pessoa limpam o que ja venceu.
+const MAX_TRACKED: usize = 4096;
 
 #[derive(Default)]
 struct State {
@@ -107,8 +109,20 @@ fn lock(state: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
 
 impl Llm {
     pub fn new(config: LlmConfig) -> Arc<Self> {
+        let mut headers = reqwest::header::HeaderMap::new();
+        if let Some(key) = config
+            .api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
+            && let Ok(mut value) = reqwest::header::HeaderValue::from_str(&format!("Bearer {key}"))
+        {
+            value.set_sensitive(true);
+            headers.insert(reqwest::header::AUTHORIZATION, value);
+        }
         let http = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
+            .default_headers(headers)
             .build()
             .unwrap_or_default();
         Arc::new(Self {
@@ -393,11 +407,14 @@ impl Llm {
         let author = msg.author.id.get();
         if !self.is_operator(author) {
             let text = strip_mention(&msg.content, ctx.cache.current_user().id);
-            let verdict = lock(&self.state)
-                .abuse
-                .entry(author)
-                .or_default()
-                .judge(&text, Instant::now());
+            let verdict = {
+                let mut state = lock(&self.state);
+                let now = Instant::now();
+                if state.abuse.len() > MAX_TRACKED {
+                    state.abuse.retain(|_, a| !a.idle(now));
+                }
+                state.abuse.entry(author).or_default().judge(&text, now)
+            };
             if verdict == Verdict::Ignore {
                 return;
             }
@@ -408,6 +425,9 @@ impl Llm {
 
             let mut state = lock(&self.state);
             let wait = Duration::from_secs(self.config.cooldown_seconds);
+            if state.cooldowns.len() > MAX_TRACKED {
+                state.cooldowns.retain(|_, t| t.elapsed() < wait);
+            }
             if let Some(last) = state.cooldowns.get(&author)
                 && last.elapsed() < wait
             {
@@ -619,6 +639,9 @@ impl Llm {
         }
         let mut state = lock(&self.state);
         let key = (command, user);
+        if state.command_cooldowns.len() > MAX_TRACKED {
+            state.command_cooldowns.retain(|_, t| t.elapsed() < wait);
+        }
         if let Some(last) = state.command_cooldowns.get(&key)
             && last.elapsed() < wait
         {

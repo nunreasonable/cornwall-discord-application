@@ -3,7 +3,7 @@ use poise::{CreateReply, serenity_prelude as serenity};
 use crate::{Context, Error, embeds, regiment, tts};
 
 /// Entra na sua call e lê em voz alta o chat de texto dela.
-#[poise::command(slash_command, guild_only)]
+#[poise::command(slash_command, guild_only, user_cooldown = 5)]
 pub async fn tts(ctx: Context<'_>) -> Result<(), Error> {
     let Some(guild) = ctx.guild_id() else {
         return Ok(());
@@ -53,7 +53,7 @@ pub async fn parar_tts(ctx: Context<'_>) -> Result<(), Error> {
 }
 
 /// Liga ou desliga a leitura das suas mensagens pelo TTS.
-#[poise::command(slash_command, rename = "ignorar-tts")]
+#[poise::command(slash_command, rename = "ignorar-tts", user_cooldown = 3)]
 pub async fn ignorar_tts(ctx: Context<'_>) -> Result<(), Error> {
     let embed = match regiment::toggle_tts_ignored(ctx.author().id.get()) {
         Ok(true) => embeds::success(

@@ -204,7 +204,14 @@ async fn write_json<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<(
     let fail = |e: std::io::Error| format!("Não consegui gravar `{}`: {e}", path.display());
 
     tokio::fs::create_dir_all(dir).await.map_err(fail)?;
-    let mut file = tokio::fs::File::create(&tmp).await.map_err(fail)?;
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)
+        .await
+        .map_err(fail)?;
     file.write_all(to_json(value).as_bytes())
         .await
         .map_err(fail)?;

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use super::model::{key, same_name};
-use crate::embeds::truncate;
+use crate::embeds::{has_hidden_chars, truncate};
 
 const MAX_USERNAME: usize = 32;
 const MAX_RANK: usize = 40;
@@ -103,6 +103,8 @@ pub fn parse_battle(block: &str) -> BattleParse {
             Some(format!("nome com mais de {MAX_USERNAME} caracteres"))
         } else if joined.contains(',') {
             Some("nome nao pode conter virgula".to_owned())
+        } else if has_hidden_chars(&joined) {
+            Some("nome com caractere invisivel ou de controle".to_owned())
         } else if stats.len() < 3 {
             Some("esperado `nome k d a n` com numeros no final".to_owned())
         } else if stats.iter().any(|v| *v < 0) {
@@ -247,6 +249,10 @@ pub fn parse_ranks(block: &str) -> RankParse {
         }
         if name.chars().count() > MAX_USERNAME {
             fail(format!("Nome passa de {MAX_USERNAME} caracteres."));
+            continue;
+        }
+        if has_hidden_chars(name) || has_hidden_chars(rank) {
+            fail("Nome ou cargo com caractere invisível ou de controle.".to_owned());
             continue;
         }
         if rank.chars().count() > MAX_RANK {

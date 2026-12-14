@@ -1,0 +1,43 @@
+#!/sbin/openrc-run
+# Modelo local do ccore (llama.cpp). Porte do ccore-llm.service (systemd).
+# Fica fora de todo runlevel: sobe so quando pedirem. Configuracao em
+# /etc/conf.d/ccore-llm (modelo, binario) e a chave em ${api_key_file}.
+description="ccore - modelo local (llama.cpp), liga so quando pedirem"
+supervisor=supervise-daemon
+command_user="daeese:daeese"
+command="${llama_server:-/home/daeese/.local/opt/llama.cpp/current/llama-server}"
+api_key_file="${api_key_file:-/home/daeese/.config/ccore-llm/api-key}"
+model="${model:-/home/daeese/.local/share/ccore-llm/models/Qwen3.6-35B-A3B-UD-IQ4_XS.gguf}"
+# Escuta so no loopback e exige a chave: sem --api-key-file qualquer processo
+# local usaria o modelo.
+command_args="-m ${model} --alias ccore --host 127.0.0.1 --port 9931
+	--api-key-file ${api_key_file}
+	-ngl all --cpu-moe --moe-cache-mib 7000 --moe-cache-cpu-share 0.5
+	-c 16384 -np 2 -fa on --reasoning off"
+output_log="/var/log/ccore-llm.log"
+error_log="/var/log/ccore-llm.log"
+respawn_max=0
+retry="SIGTERM/20/SIGKILL/5"
+supervise_daemon_args="--env LD_LIBRARY_PATH=${ld_library_path:-}"
+no_new_privs=yes
+umask=077
+capabilities="^"
+rc_ulimit="-n 4096 -c 0"
+# Teto de RAM (MemoryMax=25G do systemd): em /etc/conf.d/ccore-llm, se o
+# rc_cgroup_mode do sistema for unified: rc_cgroup_settings="memory.max 25G"
+
+depend() {
+	need net
+}
+
+start_pre() {
+	checkpath -f -m 0640 -o daeese:daeese "${output_log}"
+	if [ ! -s "${api_key_file}" ]; then
+		eerror "Falta a chave em ${api_key_file} (rode install.sh)."
+		return 1
+	fi
+	[ "$(stat -c %a "${api_key_file}")" = 600 ] || {
+		eerror "${api_key_file} precisa estar em 0600."
+		return 1
+	}
+}

@@ -42,6 +42,17 @@ fn local_date(batch: &PendingBatch) -> String {
         .to_string()
 }
 
+/// O Sheets le texto que comeca com = + - @ como formula (e o setValues do
+/// Apps Script tambem). O apostrofo na frente deixa como texto.
+fn cell_safe(text: &str) -> String {
+    let text = text.trim();
+    if text.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{text}")
+    } else {
+        text.to_owned()
+    }
+}
+
 fn payload(secret: &str, spreadsheet: Option<&str>, batches: &[PendingBatch]) -> serde_json::Value {
     let batches: Vec<_> = batches
         .iter()
@@ -50,7 +61,7 @@ fn payload(secret: &str, spreadsheet: Option<&str>, batches: &[PendingBatch]) ->
                 .entries
                 .iter()
                 .filter(|e| !e.username.trim().is_empty())
-                .map(|e| json!([e.username, e.kills, e.deaths, e.assists]))
+                .map(|e| json!([cell_safe(&e.username), e.kills, e.deaths, e.assists]))
                 .collect();
             json!({ "batchId": b.batch_id, "date": local_date(b), "rows": rows })
         })
@@ -113,6 +124,14 @@ mod tests {
 
     use super::*;
     use crate::audit::model::AuditEntry;
+
+    #[test]
+    fn nome_nao_vira_formula_na_planilha() {
+        assert_eq!(cell_safe("=IMPORTXML(\"x\")"), "'=IMPORTXML(\"x\")");
+        assert_eq!(cell_safe("+1"), "'+1");
+        assert_eq!(cell_safe("@a"), "'@a");
+        assert_eq!(cell_safe("Ana"), "Ana");
+    }
 
     #[test]
     fn data_do_lote_segue_brasilia() {

@@ -7,7 +7,7 @@ const CONFIG_PATH: &str = "config/config.jsonc";
 
 /// So os campos que a parte ja portada usa. O serde ignora as outras chaves,
 /// entao o mesmo config.jsonc do bot em C# continua valido aqui.
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Config {
     pub token: String,
@@ -51,13 +51,46 @@ pub struct Config {
     pub llm: Option<LlmConfig>,
 }
 
+/// Debug sem segredo: um `{config:?}` perdido num log nao pode vazar o token.
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("token", &"<oculto>")
+            .field("prefix", &self.prefix)
+            .field("guild_ids", &self.guild_ids)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for AuditConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuditConfig")
+            .field("github_owner", &self.github_owner)
+            .field("github_repo", &self.github_repo)
+            .field(
+                "github_token",
+                &self.github_token.as_ref().map(|_| "<oculto>"),
+            )
+            .field(
+                "sheet_webhook_secret",
+                &self.sheet_webhook_secret.as_ref().map(|_| "<oculto>"),
+            )
+            .finish_non_exhaustive()
+    }
+}
+
 /// IA local. Ligada so por operador ("-ia on"), nunca por padrao.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LlmConfig {
     #[serde(default = "llm_base_url")]
     pub base_url: String,
-    /// Unit de usuario do systemd que roda o llama-server.
+    /// Chave do llama-server (--api-key-file). Vazia ou ausente: sem cabecalho,
+    /// como antes.
+    #[serde(default)]
+    pub api_key: Option<String>,
+    /// Nome do servico (unit de usuario do systemd, ou init.d com o nome igual)
+    /// que roda o llama-server.
     #[serde(default = "llm_service")]
     pub service: String,
     /// Quem pode usar "-ia on" e "-ia off" (e nao tem intervalo entre perguntas).
@@ -84,6 +117,16 @@ pub struct LlmConfig {
     /// desliga isso.
     #[serde(default)]
     pub sol_prompt_files: Vec<String>,
+}
+
+impl std::fmt::Debug for LlmConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LlmConfig")
+            .field("base_url", &self.base_url)
+            .field("service", &self.service)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<oculto>"))
+            .finish_non_exhaustive()
+    }
 }
 
 fn llm_base_url() -> String {
@@ -183,7 +226,7 @@ pub struct BlacklistConfig {
     pub dm_alert_cooldown_minutes: Option<u64>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuditConfig {
     /// So um override: o normal e o token vir do `gh auth token` da maquina.
@@ -301,6 +344,12 @@ mod tests {
         assert_eq!(config.token, "abc");
         assert_eq!(config.prefix, "-");
         assert_eq!(config.guild_ids, [1487938282200236224]);
+    }
+
+    #[test]
+    fn debug_nao_mostra_o_token() {
+        let config = Config::parse(r#"{ "token": "segredo-real" }"#).unwrap();
+        assert!(!format!("{config:?}").contains("segredo-real"));
     }
 
     #[test]

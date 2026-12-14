@@ -30,6 +30,12 @@ pub struct Abuse {
 }
 
 impl Abuse {
+    /// Nada para lembrar: sem castigo ativo e sem mensagem recente.
+    pub fn idle(&self, now: Instant) -> bool {
+        self.muted_until.is_none_or(|t| now >= t)
+            && self.last_at.is_none_or(|t| now.duration_since(t) >= WINDOW)
+    }
+
     pub fn judge(&mut self, text: &str, now: Instant) -> Verdict {
         if self.muted_until.is_some_and(|t| now < t) {
             return Verdict::Ignore;

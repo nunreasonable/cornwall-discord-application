@@ -165,7 +165,7 @@ async fn lista(ctx: Context<'_>) -> Result<(), Error> {
 }
 
 /// Para de receber as DMs do bot (avisos, deployments e lembretes).
-#[poise::command(slash_command, rename = "nao-receber-dm")]
+#[poise::command(slash_command, rename = "nao-receber-dm", user_cooldown = 3)]
 pub async fn nao_receber_dm(ctx: Context<'_>) -> Result<(), Error> {
     let embed = match regiment::set_dm_opt_out(ctx.author().id.get(), true) {
         Ok(_) => embeds::success(
@@ -178,7 +178,7 @@ pub async fn nao_receber_dm(ctx: Context<'_>) -> Result<(), Error> {
 }
 
 /// Volta a receber as DMs do bot.
-#[poise::command(slash_command, rename = "receber-dm")]
+#[poise::command(slash_command, rename = "receber-dm", user_cooldown = 3)]
 pub async fn receber_dm(ctx: Context<'_>) -> Result<(), Error> {
     let embed = match regiment::set_dm_opt_out(ctx.author().id.get(), false) {
         Ok(_) => embeds::success(

@@ -32,3 +32,61 @@ pub fn truncate(text: &str, max: usize) -> String {
 pub fn fence_safe(text: &str) -> String {
     text.replace("```", "`\u{200b}`\u{200b}`")
 }
+
+/// Escapa o markdown de texto que vem de fora (nome de grupo, bio do ROBLOX):
+/// em embed, `[x](url)` vira link clicavel e o resto muda a formatacao.
+pub fn escape_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(
+            c,
+            '\\' | '*' | '_' | '~' | '`' | '|' | '>' | '[' | ']' | '(' | ')' | '#' | '<' | '@'
+        ) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Caractere de controle ou invisivel (largura zero, bidi, soft hyphen): serve
+/// para esconder ou trocar a ordem de um nome.
+pub fn has_hidden_chars(text: &str) -> bool {
+    text.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{00AD}'
+                    | '\u{034F}'
+                    | '\u{061C}'
+                    | '\u{180E}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{206F}'
+                    | '\u{FEFF}'
+                    | '\u{FFF9}'..='\u{FFFB}'
+            )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapa_link_e_mencao() {
+        assert_eq!(
+            escape_markdown("[clique](https://x.test) @everyone"),
+            "\\[clique\\]\\(https://x.test\\) \\@everyone"
+        );
+        assert_eq!(escape_markdown("plain"), "plain");
+    }
+
+    #[test]
+    fn acha_caractere_escondido() {
+        assert!(has_hidden_chars("ab\u{200B}c"));
+        assert!(has_hidden_chars("a\u{202E}b"));
+        assert!(has_hidden_chars("a\nb"));
+        assert!(!has_hidden_chars("Ana María_1"));
+    }
+}

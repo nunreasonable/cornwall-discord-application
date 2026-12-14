@@ -59,13 +59,27 @@ fn read() -> File {
     })
 }
 
+/// Cria o arquivo ja com 0600 e so o devolve depois do fsync: uma queda entre
+/// o write e o rename nao pode deixar a lista vazia nem legivel por outros.
+fn write_synced(path: &str, data: &[u8]) -> std::io::Result<()> {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    file.write_all(data)?;
+    file.sync_all()
+}
+
 fn save(file: &File) -> Result<(), String> {
     let text = serde_json::to_string_pretty(file).map_err(|e| e.to_string())?;
     if let Some(dir) = Path::new(PATH).parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let tmp = format!("{PATH}.tmp");
-    std::fs::write(&tmp, text)
+    write_synced(&tmp, text.as_bytes())
         .and_then(|()| std::fs::rename(&tmp, PATH))
         .map_err(|e| {
             warn!("nao consegui gravar {PATH}: {e}");

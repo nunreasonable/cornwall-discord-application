@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Datelike, Utc};
 use poise::serenity_prelude as serenity;
 use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
 
 const MAX_TRACKED_BATCH_IDS: usize = 500;
 
@@ -97,7 +98,7 @@ pub struct PendingFile {
 
 /// Nome sem diferenca de caixa, para indice e comparacao.
 pub fn key(name: &str) -> String {
-    name.to_lowercase()
+    name.nfkc().collect::<String>().to_lowercase()
 }
 
 pub fn same_name(a: &str, b: &str) -> bool {
@@ -403,6 +404,13 @@ fn diff_entries(before: &[AuditEntry], after: &[AuditEntry]) -> SyncReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nome_com_forma_composta_ou_larga_e_o_mesmo_jogador() {
+        assert!(same_name("Café", "Cafe\u{301}"));
+        assert!(same_name("ANA", "\u{ff21}\u{ff2e}\u{ff21}"));
+        assert!(!same_name("Ana", "Ana2"));
+    }
 
     fn entry(name: &str, kills: i64, battles: i64) -> AuditEntry {
         AuditEntry {

@@ -10,6 +10,8 @@ use reqwest::{
 };
 
 const LONG_TIMEOUT: Duration = Duration::from_secs(60);
+/// Uma planilha CSV tem poucos MB; passar de 16 MB e resposta errada.
+const MAX_DOWNLOAD: usize = 16 * 1024 * 1024;
 
 pub fn client() -> Result<reqwest::Client, reqwest::Error> {
     reqwest::Client::builder()
@@ -37,18 +39,28 @@ pub async fn fetch_text(client: &reqwest::Client, url: &str) -> Result<String, S
     }
 
     let fetch = async {
-        client
+        let mut response = client
             .get(parsed)
             .timeout(LONG_TIMEOUT)
             .send()
             .await?
-            .error_for_status()?
-            .text()
-            .await
+            .error_for_status()?;
+        // Corpo sem teto encheria a memoria: le em partes e para no limite.
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if body.len() + chunk.len() > MAX_DOWNLOAD {
+                return Ok(Err(
+                    "A resposta passa do tamanho máximo permitido.".to_owned()
+                ));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let text = String::from_utf8_lossy(&body);
+        Ok::<_, reqwest::Error>(Ok(text.trim_start_matches('\u{feff}').to_owned()))
     };
 
     // without_url: a mensagem vai para o Discord, e a URL da planilha nao.
-    fetch.await.map_err(|e| e.without_url().to_string())
+    fetch.await.map_err(|e| e.without_url().to_string())?
 }
 
 /// O DNS dos hosts do Google anuncia IPv6 que esta rede nao roteia: IPv4 vem

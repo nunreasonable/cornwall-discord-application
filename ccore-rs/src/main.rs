@@ -16,6 +16,7 @@ mod llm;
 #[cfg(ccore_local)]
 mod local;
 mod log_buffer;
+mod ownership;
 mod paginate;
 mod random;
 mod regiment;

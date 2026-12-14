@@ -17,6 +17,7 @@ const MIN_ACCOUNT_AGE_DAYS: i64 = 90;
 const MIN_FRIENDS: u32 = 1;
 const NICK_PREFIX: &str = "[12°]";
 const MAX_NICK_CHARS: usize = 32;
+const MAX_ROBLOX_NAME: usize = 20;
 
 pub struct RobloxCheck {
     pub user_id: u64,
@@ -105,6 +106,12 @@ struct UserInfo {
 }
 
 #[derive(Deserialize)]
+struct Profile {
+    #[serde(default)]
+    description: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct FriendCount {
     count: u32,
 }
@@ -114,11 +121,24 @@ struct Badges {
     data: Vec<IgnoredAny>,
 }
 
+/// O ROBLOX limita o username a 20 caracteres; passar disso nem chega na API.
+fn plausible_username(name: &str) -> bool {
+    name.chars().count() <= MAX_ROBLOX_NAME
+        && !name.chars().any(|c| c.is_whitespace() || c.is_control())
+        && !embeds::has_hidden_chars(name)
+}
+
 /// Id e nome exato de uma conta ROBLOX. O Err e a frase pronta para o usuario.
 pub async fn roblox_lookup(http: &Client, username: &str) -> Result<(u64, String), String> {
     let username = username.trim();
     if username.is_empty() {
         return Err("O username fornecido está vazio.".to_owned());
+    }
+    if !plausible_username(username) {
+        return Err(
+            "O username do ROBLOX tem até 20 caracteres, sem espaços nem símbolos de controle."
+                .to_owned(),
+        );
     }
 
     let lookup: Lookup = http
@@ -174,6 +194,17 @@ pub async fn verify_roblox(http: &Client, username: &str) -> Result<RobloxCheck,
         badges,
         army,
     })
+}
+
+/// A bio publica da conta, para a prova de posse.
+pub async fn roblox_bio(http: &Client, user_id: u64) -> Result<String, String> {
+    let profile: Profile = get_json(
+        http,
+        &format!("https://users.roblox.com/v1/users/{user_id}"),
+        "Não foi possível ler o perfil da conta ROBLOX.",
+    )
+    .await?;
+    Ok(profile.description.unwrap_or_default())
 }
 
 async fn get_json<T: DeserializeOwned>(
@@ -565,5 +596,14 @@ mod tests {
             Some(Duration::from_secs(20))
         );
         assert_eq!(cooldown_left(limit, limit), None);
+    }
+
+    #[test]
+    fn username_implausivel_nem_vai_para_a_api() {
+        assert!(plausible_username("Rafa_Odebrecht1"));
+        assert!(!plausible_username(&"a".repeat(21)));
+        assert!(!plausible_username("a b"));
+        assert!(!plausible_username("a\u{200b}b"));
+        assert!(!plausible_username("a\nb"));
     }
 }

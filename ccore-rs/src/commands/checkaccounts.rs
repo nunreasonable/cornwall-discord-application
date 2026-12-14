@@ -2,7 +2,7 @@ use poise::{CreateReply, serenity_prelude as serenity};
 
 use crate::{
     Context, Error,
-    embeds::{self, truncate},
+    embeds::{self, escape_markdown, truncate},
     enlistment::{self, RobloxCheck},
     regiment,
     roblox_info::{self, Details, Group, Membership, NwContext},
@@ -13,7 +13,7 @@ use crate::{
 const MAX_ACCOUNTS: usize = 5;
 
 /// Consulta contas ROBLOX sem alistar, com os critérios do alistamento e as facções do NW.
-#[poise::command(slash_command, rename = "checar-contas")]
+#[poise::command(slash_command, rename = "checar-contas", user_cooldown = 10)]
 pub async fn checar_contas(
     ctx: Context<'_>,
     #[description = "Um ou mais usernames do ROBLOX, separados por espaço ou vírgula (até 5)"]
@@ -109,7 +109,14 @@ fn memberships(groups: &[Membership], wanted: &[Group]) -> String {
     let lines: Vec<String> = groups
         .iter()
         .filter(|m| wanted.iter().any(|g| g.id == m.group.id))
-        .map(|m| format!("**{}**: {} ({})", m.group.name, m.role, m.rank))
+        .map(|m| {
+            format!(
+                "**{}**: {} ({})",
+                escape_markdown(&m.group.name),
+                escape_markdown(&m.role),
+                m.rank
+            )
+        })
         .collect();
     if lines.is_empty() {
         "Nenhum".to_owned()
@@ -147,7 +154,13 @@ fn account_embed(
         .description(verdict)
         .colour(colour)
         .field("ID", check.user_id.to_string(), true)
-        .field("Nome de exibição", d.display_name.clone().unwrap_or_else(unavailable), true)
+        .field(
+            "Nome de exibição",
+            d.display_name
+                .as_deref()
+                .map_or_else(unavailable, escape_markdown),
+            true,
+        )
         .field(
             "Criada",
             format!("<t:{}:D>\n{} dias", created.timestamp(), check.account_age_days),
@@ -185,7 +198,7 @@ fn account_embed(
     }
 
     if let Some(names) = d.old_names.as_ref().filter(|n| !n.is_empty()) {
-        embed = embed.field("Nomes antigos", truncate(&names.join(", "), 1024), false);
+        embed = embed.field("Nomes antigos", truncate(&escape_markdown(&names.join(", ")), 1024), false);
     }
 
     match &d.groups {
@@ -193,7 +206,10 @@ fn account_embed(
             let nw_role = groups
                 .iter()
                 .find(|m| m.group.id == roblox_info::NW_GROUP_ID)
-                .map_or_else(|| "Fora do grupo".to_owned(), |m| format!("{} ({})", m.role, m.rank));
+                .map_or_else(
+                    || "Fora do grupo".to_owned(),
+                    |m| format!("{} ({})", escape_markdown(&m.role), m.rank),
+                );
             embed = embed.field("Grupo do NW", nw_role, false);
             embed = embed.field(
                 "NW: Coligação",
@@ -213,7 +229,14 @@ fn account_embed(
             let others: Vec<String> = groups
                 .iter()
                 .filter(|m| !known(m.group.id))
-                .map(|m| format!("{} ({} membros): {}", m.group.name, m.members, m.role))
+                .map(|m| {
+                    format!(
+                        "{} ({} membros): {}",
+                        escape_markdown(&m.group.name),
+                        m.members,
+                        escape_markdown(&m.role)
+                    )
+                })
                 .collect();
             embed = embed.field(
                 format!("Outros grupos ({})", others.len()),
@@ -231,7 +254,15 @@ fn account_embed(
         match (&d.nw_badges, &nw.badges) {
             (Some(got), Some(all)) if got.is_empty() => format!("Nenhuma de {}", all.len()),
             (Some(got), Some(all)) => {
-                truncate(&format!("{} de {}: {}", got.len(), all.len(), got.join(", ")), 1024)
+                truncate(
+                    &format!(
+                        "{} de {}: {}",
+                        got.len(),
+                        all.len(),
+                        escape_markdown(&got.join(", "))
+                    ),
+                    1024,
+                )
             }
             _ => unavailable(),
         },
@@ -268,13 +299,13 @@ fn account_embed(
             entry.added_at.timestamp()
         );
         if let Some(reason) = &entry.reason {
-            text.push_str(&format!("\nMotivo: {reason}"));
+            text.push_str(&format!("\nMotivo: {}", escape_markdown(reason)));
         }
         embed = embed.field("Blacklist", truncate(&text, 1024), false);
     }
 
     if let Some(bio) = d.description.as_ref().filter(|b| !b.is_empty()) {
-        embed = embed.field("Descrição", truncate(bio, 300), false);
+        embed = embed.field("Descrição", truncate(&escape_markdown(bio), 300), false);
     }
 
     embed.footer(serenity::CreateEmbedFooter::new(

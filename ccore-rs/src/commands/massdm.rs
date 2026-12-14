@@ -1,5 +1,8 @@
 use std::{
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    sync::{
+        LazyLock,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -12,6 +15,12 @@ use crate::{
     embeds::{self, truncate},
     reply, staff,
 };
+
+/// Envios por comando ao mesmo tempo. Todos passam pelo mesmo limitador de
+/// 3 s por DM; sem teto, as filas se empilhavam por horas sem como parar.
+const MAX_CONCURRENT: usize = 2;
+static ACTIVE: LazyLock<tokio::sync::Semaphore> =
+    LazyLock::new(|| tokio::sync::Semaphore::new(MAX_CONCURRENT));
 
 /// De quanto em quanto tempo o embed de andamento e atualizado.
 const PROGRESS_EVERY: Duration = Duration::from_secs(10);
@@ -147,6 +156,14 @@ async fn finish(
     recipients: &Recipients,
     message: &serenity::CreateMessage,
 ) -> Result<(), Error> {
+    let Ok(_slot) = ACTIVE.try_acquire() else {
+        return status
+            .show(embeds::error(
+                "Envio não iniciado",
+                format!("Já há {MAX_CONCURRENT} envios de DM em andamento. Espere um terminar."),
+            ))
+            .await;
+    };
     let total = recipients.members.len();
     let started = Instant::now();
     let (sent, failed) = (AtomicUsize::new(0), AtomicUsize::new(0));

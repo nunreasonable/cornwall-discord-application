@@ -50,3 +50,19 @@ pub async fn require_enlist_role(ctx: Context<'_>) -> Option<serenity::CreateEmb
         )
     })
 }
+
+/// Quem manda o bot falar num canal precisa poder ver e escrever nele: senao o
+/// bot vira atalho para canais fechados a quem pediu.
+pub async fn can_post_in(ctx: Context<'_>, channel: &serenity::GuildChannel) -> bool {
+    if ctx.guild_id() != Some(channel.guild_id) {
+        return false;
+    }
+    let Some(member) = ctx.author_member().await else {
+        return false;
+    };
+    let Some(guild) = ctx.guild() else {
+        return false;
+    };
+    let permissions = guild.user_permissions_in(channel, &member);
+    permissions.view_channel() && permissions.send_messages()
+}

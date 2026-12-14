@@ -57,7 +57,7 @@ impl Outcome {
         let sha = self
             .audit_sha
             .as_deref()
-            .map_or("-", |sha| &sha[..sha.len().min(7)]);
+            .map_or("-", |sha| sha.get(..7).unwrap_or(sha));
 
         if self.has_pending {
             format!(

@@ -14,6 +14,11 @@ use crate::audit::{
     publish::{self, Deps},
     store::Action,
 };
+use crate::embeds::has_hidden_chars;
+
+/// Mesmos tetos do /audit-setranks.
+const MAX_USERNAME: usize = 32;
+const MAX_RANK: usize = 40;
 
 fn query_int(raw: Option<&str>, fallback: usize, min: usize, max: usize) -> usize {
     raw.and_then(|v| v.trim().parse::<i64>().ok())
@@ -165,10 +170,11 @@ pub async fn entry(d: &Dashboard, req: &mut Req) -> Reply {
         .trimmed("newUsername")
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| username.clone());
-    if utf16_len(&new_name) > 32 || new_name.contains(',') {
+    if utf16_len(&new_name) > MAX_USERNAME || new_name.contains(',') || has_hidden_chars(&new_name)
+    {
         return err(
             400,
-            "O nome precisa ter até 32 caracteres e não pode conter vírgula.",
+            "O nome precisa ter até 32 caracteres, sem vírgula nem caractere invisível.",
         );
     }
 
@@ -318,6 +324,17 @@ pub async fn ranks(d: &Dashboard, req: &mut Req) -> Reply {
             Some((name, text(item, "rank").unwrap_or_default()))
         })
         .collect();
+    if requested.iter().any(|(name, rank)| {
+        utf16_len(name) > MAX_USERNAME
+            || utf16_len(rank) > MAX_RANK
+            || has_hidden_chars(name)
+            || has_hidden_chars(rank)
+    }) {
+        return err(
+            400,
+            "Nome (até 32) ou cargo (até 40) grande demais ou com caractere invisível.",
+        );
+    }
     if requested.is_empty() {
         return err(400, "Nenhum jogador válido na lista.");
     }

@@ -221,13 +221,10 @@ pub async fn send_message(d: &Dashboard, req: &mut Req) -> Reply {
         return err(400, "Canal não pertence ao servidor do regimento.");
     };
 
-    // Com a lista preenchida, nivel 1 fica restrito a ela; vazia nao restringe.
-    let allowed = &core.allowed_send_channel_ids;
-    if !allowed.is_empty() && !allowed.contains(&channel_id) && session.level() < 2 {
-        return err(
-            403,
-            "Este canal não está na lista liberada para o seu nível.",
-        );
+    if let Some((status, why)) =
+        send_refusal(&core.allowed_send_channel_ids, channel_id, session.level())
+    {
+        return err(status, why);
     }
 
     let parts = split_for_discord(&message);
@@ -257,6 +254,23 @@ pub async fn send_message(d: &Dashboard, req: &mut Req) -> Reply {
     ok(200, json!({ "ok": true }))
 }
 
+/// Lista vazia bloqueia o envio para todos; preenchida, nivel 1 fica nela.
+fn send_refusal(allowed: &[u64], channel_id: u64, level: i32) -> Option<(u16, &'static str)> {
+    if allowed.is_empty() {
+        return Some((
+            403,
+            "Nenhum canal liberado: preencha allowedSendChannelIds em dashboard_auth.json.",
+        ));
+    }
+    if !allowed.contains(&channel_id) && level < 2 {
+        return Some((
+            403,
+            "Este canal não está na lista liberada para o seu nível.",
+        ));
+    }
+    None
+}
+
 /// Canais e cargos do servidor para os menus do painel. IDs vao como texto:
 /// um snowflake passa do maior inteiro exato do JavaScript.
 pub async fn guild_options(d: &Dashboard, req: &mut Req) -> Reply {
@@ -281,9 +295,10 @@ pub async fn guild_options(d: &Dashboard, req: &mut Req) -> Reply {
         },
     };
 
-    // O mesmo filtro do /api/messages/send: nivel 1 so ve o que pode usar.
+    // O mesmo filtro do /api/messages/send: lista vazia nao libera canal
+    // nenhum, e nivel 1 so ve o que esta na lista.
     let allowed = &core.allowed_send_channel_ids;
-    let restricted = !allowed.is_empty() && session.level() < 2;
+    let restricted = allowed.is_empty() || session.level() < 2;
     let category = |id: Option<serenity::ChannelId>| {
         id.and_then(|id| channels.get(&id))
             .map(|c| (c.position, c.name.clone()))
@@ -468,6 +483,66 @@ pub fn role_refusal(
     None
 }
 
+/// Motivo e DM de punicao: o audit log do Discord aceita ate 512 caracteres, e
+/// texto maior fazia a acao inteira falhar.
+const MAX_REASON: usize = 400;
+/// O codigo do deployment e o nome do jogo na mensagem que o regimento clica.
+const MAX_CODE: usize = 100;
+
+fn reason_of(body: &super::request::Fields) -> Option<String> {
+    body.trimmed("reason")
+        .map(|r| crate::embeds::truncate(&r, MAX_REASON))
+}
+
+/// Por que este membro NAO pode ser punido por quem pede: ninguem pune patente
+/// igual ou maior que a propria, nem o Developer do painel. O Developer (4)
+/// fica so com as outras travas.
+fn punish_refusal(
+    actor_level: i32,
+    target_is_developer: bool,
+    actor_rank: Option<u16>,
+    target_rank: Option<u16>,
+) -> Option<&'static str> {
+    if actor_level >= 4 {
+        return None;
+    }
+    if target_is_developer {
+        return Some("Não dá para punir um Developer do painel.");
+    }
+    let target = target_rank?;
+    match actor_rank {
+        None => Some("Você não tem patente para punir quem tem patente."),
+        Some(actor) if target >= actor => {
+            Some("Não dá para punir quem tem patente igual ou maior que a sua.")
+        }
+        Some(_) => None,
+    }
+}
+
+/// A hierarquia da punicao, lida no Discord. Err e a frase de falha da rota.
+async fn punish_check(
+    ctx: &serenity::Context,
+    guild: serenity::GuildId,
+    core: &CoreConfig,
+    session: &Session,
+    target: &serenity::Member,
+) -> Result<Option<&'static str>, String> {
+    if session.level() >= 4 {
+        return Ok(None);
+    }
+    let roles = guild_roles(ctx, guild).await.map_err(|e| e.to_string())?;
+    let actor = guild
+        .member(ctx, serenity::UserId::new(session.user_id))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(punish_refusal(
+        session.level(),
+        core.level4_user_ids.contains(&target.user.id.get()),
+        rank_position(core, &roles, &actor.roles),
+        rank_position(core, &roles, &target.roles),
+    ))
+}
+
 /// Conceder cargo pode escalar privilegio: nivel 2 e, mesmo assim, so os
 /// cargos que passam em `role_refusal`.
 pub async fn change_role(d: &Dashboard, req: &mut Req, add: bool) -> Reply {
@@ -476,7 +551,7 @@ pub async fn change_role(d: &Dashboard, req: &mut Req, add: bool) -> Reply {
     };
 
     let body = req.json().await?;
-    let reason = body.trimmed("reason").filter(|r| !r.is_empty());
+    let reason = reason_of(&body).filter(|r| !r.is_empty());
     let (Some(user_id), Some(role_id)) = (body.snowflake("userId"), body.snowflake("roleId"))
     else {
         return err(400, "userId e roleId são obrigatórios.");
@@ -619,7 +694,7 @@ pub async fn timeout(d: &Dashboard, req: &mut Req) -> Reply {
     };
 
     let body = req.json().await?;
-    let reason = body.trimmed("reason");
+    let reason = reason_of(&body);
     let (Some(user_id), Ok(Some(minutes))) =
         (body.snowflake("userId"), body.count("durationMinutes"))
     else {
@@ -640,6 +715,19 @@ pub async fn timeout(d: &Dashboard, req: &mut Req) -> Reply {
         Ok(member) => member,
         Err(cause) => return failed(route, cause, fail),
     };
+    match punish_check(ctx, guild, &core, &session, &member).await {
+        Ok(None) => {}
+        Ok(Some(refusal)) => {
+            d.record(
+                &session,
+                "TIMEOUT_DENIED",
+                &format!("Recusado: timeout em {user_id}. {refusal}"),
+            )
+            .await;
+            return err(403, format!("Punição não permitida. {refusal}"));
+        }
+        Err(cause) => return failed(route, cause, fail),
+    }
 
     // 40320 minutos sao os 28 dias que o Discord aceita.
     let until = Utc::now() + chrono::Duration::minutes(i64::from(minutes.clamp(1, 40320)));
@@ -673,7 +761,7 @@ pub async fn remove_from_regiment(d: &Dashboard, req: &mut Req) -> Reply {
     };
 
     let body = req.json().await?;
-    let reason = body.trimmed("reason");
+    let reason = reason_of(&body);
     let Some(user_id) = body.snowflake("userId") else {
         return err(400, "userId é obrigatório.");
     };
@@ -693,6 +781,19 @@ pub async fn remove_from_regiment(d: &Dashboard, req: &mut Req) -> Reply {
         Ok(roles) => roles,
         Err(cause) => return failed(route, cause, fail),
     };
+    match punish_check(ctx, guild, &core, &session, &member).await {
+        Ok(None) => {}
+        Ok(Some(refusal)) => {
+            d.record(
+                &session,
+                "REMOVE_FROM_REGIMENT_DENIED",
+                &format!("Recusado: remoção de {user_id}. {refusal}"),
+            )
+            .await;
+            return err(403, format!("Punição não permitida. {refusal}"));
+        }
+        Err(cause) => return failed(route, cause, fail),
+    }
 
     let audit_reason = reason.as_deref().filter(|r| !r.is_empty());
     for &id in core.regiment_role_ids.iter().filter(|&&id| id != 0) {
@@ -840,6 +941,9 @@ pub async fn deployment(d: &Dashboard, req: &mut Req) -> Reply {
     let Some(codigo) = body.trimmed("codigo").filter(|c| !c.is_empty()) else {
         return err(400, "codigo é obrigatório.");
     };
+    if utf16_len(&codigo) > MAX_CODE {
+        return err(400, format!("O código passa de {MAX_CODE} caracteres."));
+    }
 
     let ctx = &d.bot.ctx;
     let config = &d.bot.config;
@@ -1088,6 +1192,12 @@ pub async fn enlist(d: &Dashboard, req: &mut Req) -> Reply {
         );
     }
 
+    tracing::warn!(
+        "alistamento sem prova de posse da conta ROBLOX: {} alistou {user_id} como {} ({}) pelo painel",
+        session.user_id,
+        check.username,
+        check.user_id
+    );
     let applied = enlistment::apply(ctx, guild, &member, config, social_role, None).await;
     let log = enlistment::log_embed(
         ctx,
@@ -1100,7 +1210,10 @@ pub async fn enlist(d: &Dashboard, req: &mut Req) -> Reply {
             social_role,
             title: "12° Regiment - Recruit Log",
             description: "Registro de alistamento realizado com sucesso.",
-            extra_fields: Vec::new(),
+            extra_fields: vec![(
+                "Posse da conta",
+                "Dispensada (alistamento pelo painel)".to_owned(),
+            )],
         },
     );
     let announce_warnings = enlistment::announce(ctx, guild, config, log, &member).await;
@@ -1147,6 +1260,13 @@ pub async fn enlist(d: &Dashboard, req: &mut Req) -> Reply {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn envio_com_lista_vazia_bloqueia_tudo() {
+        assert_eq!(send_refusal(&[], 5, 4).map(|r| r.0), Some(403));
+        assert!(send_refusal(&[5], 5, 1).is_none());
+        assert!(send_refusal(&[5], 6, 1).is_some());
+        assert!(send_refusal(&[5], 6, 2).is_none());
+    }
 
     #[test]
     fn titulo_de_categoria() {
@@ -1225,6 +1345,20 @@ mod tests {
         );
         assert!(refuse(1, serenity::Permissions::MANAGE_ROLES).is_some());
         assert!(refuse(1, serenity::Permissions::SEND_MESSAGES).is_none());
+    }
+
+    #[test]
+    fn punicao_respeita_a_patente() {
+        // Developer pune todo mundo, menos nada de patente a checar.
+        assert_eq!(punish_refusal(4, true, None, Some(9)), None);
+        assert!(punish_refusal(2, true, Some(9), None).is_some());
+        // Sem patente no alvo, passa; com patente igual ou maior, nao.
+        assert_eq!(punish_refusal(2, false, Some(5), None), None);
+        assert_eq!(punish_refusal(2, false, Some(5), Some(4)), None);
+        assert!(punish_refusal(2, false, Some(5), Some(5)).is_some());
+        assert!(punish_refusal(2, false, Some(5), Some(8)).is_some());
+        assert!(punish_refusal(2, false, None, Some(1)).is_some());
+        assert_eq!(punish_refusal(2, false, None, None), None);
     }
 
     #[test]

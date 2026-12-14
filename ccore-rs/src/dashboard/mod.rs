@@ -203,6 +203,12 @@ async fn guard(State(gate): State<Arc<Gate>>, req: Request, next: Next) -> Respo
         header::ACCESS_CONTROL_ALLOW_METHODS,
         HeaderValue::from_static("GET, POST, OPTIONS"),
     );
+    // A resposta de login leva o token da sessao: nada de cache nem de sniffing.
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     response
 }
 
@@ -263,6 +269,7 @@ async fn dispatch(State(dash): State<Arc<Dashboard>>, req: Request) -> Response 
     let result = match (method.as_str(), path.as_str()) {
         ("POST", "/api/auth/login") => routes::login(d, r).await,
         ("GET", "/api/auth/discord") => oauth::config(d, r).await,
+        ("POST", "/api/auth/discord/state") => oauth::new_state(d, r).await,
         ("POST", "/api/auth/discord") => oauth::login(d, r).await,
         ("POST", "/api/auth/logout") => routes::logout(d, r),
         ("GET", "/api/auth/me") => routes::me(d, r),
@@ -488,6 +495,8 @@ mod tests {
             headers["access-control-allow-methods"],
             "GET, POST, OPTIONS"
         );
+        assert_eq!(headers["cache-control"], "no-store");
+        assert_eq!(headers["x-content-type-options"], "nosniff");
 
         let (status, headers, body) = call(
             &app,
