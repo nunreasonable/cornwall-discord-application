@@ -40,6 +40,12 @@ pub async fn handle(
             crate::moderation::on_component(ctx, press).await;
             return Ok(());
         }
+        serenity::FullEvent::InteractionCreate {
+            interaction: serenity::Interaction::Component(press),
+        } if press.data.custom_id.starts_with("alt:") => {
+            crate::altcheck::review::on_component(ctx, press).await;
+            return Ok(());
+        }
         _ => {}
     }
     let serenity::FullEvent::Message { new_message: msg } = event else {

@@ -303,6 +303,14 @@ pub async fn alistar_se(ctx: Context<'_>) -> Result<(), Error> {
     let mut warnings = applied.warnings;
     warnings.extend(enlistment::announce(sctx, guild_id, config, log, &target).await);
 
+    // A suspeita de alt roda depois, sem segurar o alistamento.
+    crate::altcheck::suspicion::spawn_after_enlist(
+        sctx.clone(),
+        guild_id,
+        target.clone(),
+        check.user_id,
+    );
+
     let mut embed = serenity::CreateEmbed::new()
         .title(if warnings.is_empty() {
             "Alistamento concluido"

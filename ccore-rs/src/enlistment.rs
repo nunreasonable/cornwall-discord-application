@@ -459,6 +459,17 @@ fn has_prefix(nick: &str) -> bool {
     nick.to_lowercase().starts_with(&NICK_PREFIX.to_lowercase())
 }
 
+/// O apelido sem o prefixo do alistamento; None quando nao tem prefixo.
+pub fn without_prefix(nick: &str) -> Option<String> {
+    has_prefix(nick).then(|| {
+        nick.chars()
+            .skip(NICK_PREFIX.chars().count())
+            .collect::<String>()
+            .trim()
+            .to_owned()
+    })
+}
+
 /// O Discord recusa apelido com mais de 32 caracteres.
 fn with_prefix(current: &str) -> String {
     let room = MAX_NICK_CHARS - NICK_PREFIX.chars().count() - 1;
@@ -681,6 +692,13 @@ mod tests {
     fn prefixo_ignora_caixa() {
         assert!(has_prefix("[12°] Fulano"));
         assert!(!has_prefix("Fulano"));
+    }
+
+    #[test]
+    fn tira_o_prefixo() {
+        assert_eq!(without_prefix("[12°] Fulano").as_deref(), Some("Fulano"));
+        assert_eq!(without_prefix("[12°]").as_deref(), Some(""));
+        assert_eq!(without_prefix("Fulano"), None);
     }
 
     #[test]

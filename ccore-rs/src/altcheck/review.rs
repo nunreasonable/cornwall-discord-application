@@ -288,9 +288,296 @@ pub async fn deny(
     dm(ctx, member.user.id, &alt.denied_text()).await;
 }
 
+// ------------------------------------------------------------------
+// Suspeita: proposta de remocao com botoes
+// ------------------------------------------------------------------
+
+const WARN_COLOUR: u32 = 0x00F0_A030;
+
+fn buttons(id: &str) -> Vec<serenity::CreateActionRow> {
+    vec![serenity::CreateActionRow::Buttons(vec![
+        serenity::CreateButton::new(format!("alt:rm:{id}"))
+            .label("Remover")
+            .style(serenity::ButtonStyle::Danger),
+        serenity::CreateButton::new(format!("alt:ign:{id}"))
+            .label("Ignorar")
+            .style(serenity::ButtonStyle::Secondary),
+    ])]
+}
+
+fn roblox_link(roblox_id: u64) -> String {
+    format!("[`{roblox_id}`](https://www.roblox.com/users/{roblox_id}/profile)")
+}
+
+async fn propose(
+    ctx: &serenity::Context,
+    alt: &AltCheck,
+    guild_id: serenity::GuildId,
+    member: &serenity::Member,
+    embed: serenity::CreateEmbed,
+    lines: Vec<String>,
+) {
+    let now = Utc::now().timestamp();
+    let expires_at = now + alt.retention_secs();
+    let id = new_id();
+    let embed = embed
+        .colour(WARN_COLOUR)
+        .field(
+            "Decisão",
+            format!(
+                "Só a staff decide. Sem decisão, a proposta expira <t:{expires_at}:R> e nada é removido."
+            ),
+            false,
+        )
+        .timestamp(serenity::Timestamp::now());
+    let (channel_id, message_id) = publish(ctx, alt, embed, buttons(&id)).await;
+    if channel_id == 0 {
+        return;
+    }
+    add(Record {
+        id: id.clone(),
+        kind: Kind::Suspeita,
+        guild_id: guild_id.get(),
+        user_id: member.user.id.get(),
+        created_at: now,
+        expires_at,
+        channel_id,
+        message_id,
+        evidence: lines,
+        decision: None,
+        busy: false,
+    });
+    info!("checagem de alt: suspeita enviada para a staff, registro {id}");
+}
+
+/// O nome digitado no /alistar-se e de uma conta da blacklist, mas nenhum
+/// vinculo prova que a conta e de quem digitou: a staff confere.
+pub async fn suspect_typed(
+    ctx: &serenity::Context,
+    alt: &AltCheck,
+    guild_id: serenity::GuildId,
+    member: &serenity::Member,
+    card: &super::trello::Entry,
+    roblox_id: u64,
+) {
+    let lines = vec![
+        format!("Conta Roblox digitada: {}", roblox_link(roblox_id)),
+        format!("Card: {}", card_link(card)),
+    ];
+    let embed = serenity::CreateEmbed::new()
+        .title("Checagem de alt: conta da blacklist sem vínculo")
+        .description(format!(
+            "{} se alistou com uma conta Roblox que está na blacklist. Nenhum vínculo \
+             (Sollarety ou Bloxlink) prova que a conta é dessa pessoa, então o \
+             alistamento passou e a staff confere.",
+            who(member)
+        ))
+        .field("Evidência", lines.join("\n"), false);
+    propose(ctx, alt, guild_id, member, embed, lines).await;
+}
+
+fn check_line(c: &super::compare::Check) -> String {
+    let mark = if c.positive { "✅" } else { "▫️" };
+    format!("{mark} {}: {}", c.kind.label(), escape_markdown(&c.detail))
+}
+
+/// Uma ou mais contas da blacklist deram maioria na bateria.
+pub async fn suspect(
+    ctx: &serenity::Context,
+    alt: &AltCheck,
+    guild_id: serenity::GuildId,
+    member: &serenity::Member,
+    roblox_id: u64,
+    flagged: Vec<(super::trello::Entry, Vec<super::compare::Check>)>,
+) {
+    let mut embed = serenity::CreateEmbed::new()
+        .title("Checagem de alt: possível alt de conta banida")
+        .description(format!(
+            "{} já foi alistado. A comparação com a blacklist deu maioria de \
+             sinais positivos; nenhum deles sozinho é prova.\nConta Roblox: {}",
+            who(member),
+            roblox_link(roblox_id)
+        ));
+    let mut lines = Vec::new();
+    for (card, checks) in flagged.iter().take(3) {
+        let positives = super::compare::positives(checks);
+        let body: Vec<String> = checks.iter().map(check_line).collect();
+        let title = truncate(
+            &format!("{} ({positives} de {})", card.name, checks.len()),
+            250,
+        );
+        let value = truncate(
+            &format!("Card: {}\n{}", card_link(card), body.join("\n")),
+            1000,
+        );
+        lines.push(format!("{title}: {}", card.url()));
+        embed = embed.field(title, value, false);
+    }
+    propose(ctx, alt, guild_id, member, embed, lines).await;
+}
+
+async fn remove_enlistment(
+    ctx: &serenity::Context,
+    alt: &AltCheck,
+    guild_id: serenity::GuildId,
+    user_id: serenity::UserId,
+) -> Result<(), String> {
+    let member = guild_id
+        .member(ctx, user_id)
+        .await
+        .map_err(|e| format!("membro não encontrado ({e})"))?;
+    let enlist: Vec<u64> = alt
+        .config
+        .enlist_target_role_ids
+        .iter()
+        .copied()
+        .chain(alt.config.enlist_social_role_id)
+        .filter(|&id| id != 0)
+        .collect();
+    let roles: Vec<serenity::RoleId> = member
+        .roles
+        .iter()
+        .copied()
+        .filter(|r| !enlist.contains(&r.get()))
+        .collect();
+    let mut edit = serenity::EditMember::new()
+        .audit_log_reason("checagem de alt: alistamento desfeito pela staff");
+    if roles.len() != member.roles.len() {
+        edit = edit.roles(roles);
+    }
+    if let Some(nick) = member.nick.as_deref().and_then(crate::enlistment::without_prefix) {
+        // Apelido vazio volta ao nome da conta.
+        edit = edit.nickname(nick);
+    }
+    guild_id
+        .edit_member(ctx, user_id, edit)
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+async fn reply_ephemeral(ctx: &serenity::Context, press: &serenity::ComponentInteraction, text: &str) {
+    let _ = press
+        .create_response(
+            ctx,
+            serenity::CreateInteractionResponse::Message(
+                serenity::CreateInteractionResponseMessage::new()
+                    .content(text)
+                    .ephemeral(true),
+            ),
+        )
+        .await;
+}
+
+fn is_staff(alt: &AltCheck, press: &serenity::ComponentInteraction) -> bool {
+    let role = alt.cfg.staff_role_id;
+    role != 0
+        && press
+            .member
+            .as_ref()
+            .is_some_and(|m| m.roles.contains(&serenity::RoleId::new(role)))
+}
+
+/// Botoes `alt:rm:<id>` e `alt:ign:<id>`. So quem tem o cargo de staff.
+pub async fn on_component(ctx: &serenity::Context, press: &serenity::ComponentInteraction) {
+    let Some(alt) = super::get() else {
+        return;
+    };
+    let mut parts = press.data.custom_id.splitn(3, ':');
+    let (Some("alt"), Some(act @ ("rm" | "ign")), Some(id)) =
+        (parts.next(), parts.next(), parts.next())
+    else {
+        return;
+    };
+    if !is_staff(alt, press) {
+        reply_ephemeral(ctx, press, "Só a staff pode decidir isso.").await;
+        return;
+    }
+    let record = match claim(id) {
+        Claim::Missing => {
+            reply_ephemeral(ctx, press, "Esse registro já foi apagado.").await;
+            return;
+        }
+        Claim::Done => {
+            reply_ephemeral(ctx, press, "Já decidido.").await;
+            return;
+        }
+        Claim::Got(record) => record,
+    };
+    // Tirar cargo pode passar dos 3 s da interacao.
+    if press.defer(ctx).await.is_err() {
+        release(id);
+        return;
+    }
+
+    let guild_id = serenity::GuildId::new(record.guild_id);
+    let user_id = serenity::UserId::new(record.user_id);
+    let (action, note) = if act == "rm" {
+        match remove_enlistment(ctx, alt, guild_id, user_id).await {
+            Ok(()) => {
+                let text = format!(
+                    "O seu alistamento no 12° foi desfeito pela staff. Se achar que é engano, \
+                     fale com a staff {}.",
+                    enlist_channel_text(alt)
+                );
+                let dm_note = if dm(ctx, user_id, &text).await {
+                    ""
+                } else {
+                    " (DM não entregue)"
+                };
+                (
+                    Action::Removido,
+                    format!("Alistamento removido por <@{}>{dm_note}", press.user.id),
+                )
+            }
+            Err(cause) => {
+                release(id);
+                warn!("checagem de alt: remocao falhou: {cause}");
+                let _ = press
+                    .create_followup(
+                        ctx,
+                        serenity::CreateInteractionResponseFollowup::new()
+                            .content(format!("Não consegui remover: {cause}"))
+                            .ephemeral(true),
+                    )
+                    .await;
+                return;
+            }
+        }
+    } else {
+        (Action::Ignorado, format!("Ignorado por <@{}>", press.user.id))
+    };
+    decide(
+        id,
+        Decision {
+            action,
+            by: press.user.id.get(),
+            at: Utc::now().timestamp(),
+        },
+    );
+    info!("checagem de alt: registro {id} decidido ({action:?})");
+
+    let mut edit = serenity::EditInteractionResponse::new()
+        .components(vec![])
+        .allowed_mentions(serenity::CreateAllowedMentions::new());
+    if let Some(old) = press.message.embeds.first() {
+        edit = edit.embed(serenity::CreateEmbed::from(old.clone()).field("Resolução", note, false));
+    }
+    if let Err(cause) = press.edit_response(ctx, edit).await {
+        warn!("checagem de alt: nao atualizei a proposta: {cause}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn botoes_levam_o_id() {
+        let rows = buttons("abc");
+        let text = format!("{rows:?}");
+        assert!(text.contains("alt:rm:abc") && text.contains("alt:ign:abc"));
+    }
 
     fn record(id: &str, expires_at: i64) -> Record {
         Record {
