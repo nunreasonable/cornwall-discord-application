@@ -1,4 +1,5 @@
 mod abuse;
+mod altcheck;
 mod audit;
 mod blacklist;
 mod british_army;

@@ -54,6 +54,51 @@ pub struct Config {
     /// Quem tem algum desses cargos recebe as DMs do bot tambem em portugues.
     #[serde(default)]
     pub dm_portuguese_role_ids: Vec<u64>,
+    pub alt_check: Option<AltCheckConfig>,
+}
+
+/// Checagem de alt do /alistar-se contra a blacklist do Trello. Chave de API
+/// nenhuma mora aqui: elas vem do ambiente ou do `envFile`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AltCheckConfig {
+    pub enabled: bool,
+    /// Arquivo KEY=VALOR (0600) lido na subida; o ambiente passa por cima.
+    pub env_file: String,
+    /// Listas do quadro que negam o alistamento, pelo nome.
+    pub blacklist_lists: Vec<String>,
+    /// Contas que os devs liberaram depois de um alerta de alt no jogo:
+    /// nunca viram suspeita.
+    pub whitelist_lists: Vec<String>,
+    /// Socket do Sollarety (robloxVerify.linkSocket). Vazio: sem essa fonte.
+    pub sollarety_socket: String,
+    /// Canal privado da staff. 0: nada e publicado.
+    pub review_channel_id: u64,
+    /// Cargo marcado nas mensagens e unico que usa os botoes.
+    pub staff_role_id: u64,
+    /// Quanto tempo negacoes e suspeitas ficam guardadas.
+    pub retention_hours: u64,
+    /// Comparacoes em segundo plano depois do alistamento.
+    pub suspicion: bool,
+    /// Teto de contas da blacklist comparadas por alistamento.
+    pub max_candidates: usize,
+}
+
+impl Default for AltCheckConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            env_file: "~/.config/ccore/altcheck.env".to_owned(),
+            blacklist_lists: vec!["Blacklist".to_owned()],
+            whitelist_lists: vec!["Whitelist".to_owned()],
+            sollarety_socket: String::new(),
+            review_channel_id: 0,
+            staff_role_id: 0,
+            retention_hours: 4,
+            suspicion: true,
+            max_candidates: 5,
+        }
+    }
 }
 
 /// Debug sem segredo: um `{config:?}` perdido num log nao pode vazar o token.
