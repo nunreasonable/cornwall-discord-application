@@ -193,7 +193,11 @@ pub struct RawCard {
 fn list_ids(lists: &[RawList], wanted: &[String]) -> HashSet<String> {
     lists
         .iter()
-        .filter(|l| wanted.iter().any(|w| w.trim().eq_ignore_ascii_case(l.name.trim())))
+        .filter(|l| {
+            wanted
+                .iter()
+                .any(|w| w.trim().eq_ignore_ascii_case(l.name.trim()))
+        })
         .map(|l| l.id.clone())
         .collect()
 }

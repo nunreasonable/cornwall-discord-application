@@ -54,7 +54,9 @@ fn parse_sollarety(reply: &str) -> Result<Option<u64>, String> {
 pub async fn sollarety(socket: &str, discord_id: u64) -> Result<Option<u64>, String> {
     let ask = async {
         let mut stream = UnixStream::connect(socket).await?;
-        stream.write_all(format!("{discord_id}\n").as_bytes()).await?;
+        stream
+            .write_all(format!("{discord_id}\n").as_bytes())
+            .await?;
         let mut reply = String::new();
         stream.take(64).read_to_string(&mut reply).await?;
         Ok::<_, std::io::Error>(reply)
@@ -169,9 +171,18 @@ mod tests {
             parse_bloxlink(200, &json!({"robloxID": "123", "resolved": {}})),
             Ok(Some(123))
         );
-        assert_eq!(parse_bloxlink(200, &json!({"robloxID": 456})), Ok(Some(456)));
-        assert_eq!(parse_bloxlink(404, &json!({"error": "User not found"})), Ok(None));
-        assert_eq!(parse_bloxlink(400, &json!({"error": "User not found"})), Ok(None));
+        assert_eq!(
+            parse_bloxlink(200, &json!({"robloxID": 456})),
+            Ok(Some(456))
+        );
+        assert_eq!(
+            parse_bloxlink(404, &json!({"error": "User not found"})),
+            Ok(None)
+        );
+        assert_eq!(
+            parse_bloxlink(400, &json!({"error": "User not found"})),
+            Ok(None)
+        );
         assert!(parse_bloxlink(401, &json!({"error": "Invalid API Key"})).is_err());
         assert!(parse_bloxlink(429, &json!({})).is_err());
         assert!(parse_bloxlink(200, &json!({})).is_err());

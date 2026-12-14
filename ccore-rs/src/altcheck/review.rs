@@ -139,8 +139,9 @@ pub fn decide(id: &str, decision: Decision) {
 /// Tira do disco o que passou do prazo e devolve, para a mensagem ser limpa.
 pub fn take_expired(now: i64) -> Vec<Record> {
     let mut records = lock();
-    let (expired, kept): (Vec<Record>, Vec<Record>) =
-        records.drain(..).partition(|r| r.expires_at <= now && !r.busy);
+    let (expired, kept): (Vec<Record>, Vec<Record>) = records
+        .drain(..)
+        .partition(|r| r.expires_at <= now && !r.busy);
     *records = kept;
     if !expired.is_empty() {
         save(&records);
@@ -212,7 +213,10 @@ pub async fn publish(
         .embed(embed)
         .components(components)
         .allowed_mentions(mentions);
-    match serenity::ChannelId::new(channel).send_message(ctx, message).await {
+    match serenity::ChannelId::new(channel)
+        .send_message(ctx, message)
+        .await
+    {
         Ok(sent) => (channel, sent.id.get()),
         Err(cause) => {
             warn!("checagem de alt: mensagem para a staff nao saiu: {cause}");
@@ -445,7 +449,11 @@ async fn remove_enlistment(
     if roles.len() != member.roles.len() {
         edit = edit.roles(roles);
     }
-    if let Some(nick) = member.nick.as_deref().and_then(crate::enlistment::without_prefix) {
+    if let Some(nick) = member
+        .nick
+        .as_deref()
+        .and_then(crate::enlistment::without_prefix)
+    {
         // Apelido vazio volta ao nome da conta.
         edit = edit.nickname(nick);
     }
@@ -456,7 +464,11 @@ async fn remove_enlistment(
         .map_err(|e| e.to_string())
 }
 
-async fn reply_ephemeral(ctx: &serenity::Context, press: &serenity::ComponentInteraction, text: &str) {
+async fn reply_ephemeral(
+    ctx: &serenity::Context,
+    press: &serenity::ComponentInteraction,
+    text: &str,
+) {
     let _ = press
         .create_response(
             ctx,
@@ -545,7 +557,10 @@ pub async fn on_component(ctx: &serenity::Context, press: &serenity::ComponentIn
             }
         }
     } else {
-        (Action::Ignorado, format!("Ignorado por <@{}>", press.user.id))
+        (
+            Action::Ignorado,
+            format!("Ignorado por <@{}>", press.user.id),
+        )
     };
     decide(
         id,
@@ -608,7 +623,10 @@ async fn clean(ctx: &serenity::Context, record: &Record) {
         .await;
     if let Err(cause) = result {
         // Mensagem apagada a mao: o registro sai do mesmo jeito.
-        warn!("checagem de alt: nao limpei a mensagem {}: {cause}", record.id);
+        warn!(
+            "checagem de alt: nao limpei a mensagem {}: {cause}",
+            record.id
+        );
     }
 }
 

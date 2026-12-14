@@ -107,19 +107,25 @@ async fn gather_subject(
     let http = &alt.http;
     let friends = async {
         match &alt.secrets.roblox_cookie {
-            Some(cookie) if enabled.friends => ok("amigos", sources::friends(http, cookie, roblox_id).await),
+            Some(cookie) if enabled.friends => {
+                ok("amigos", sources::friends(http, cookie, roblox_id).await)
+            }
             _ => None,
         }
     };
     let social = async {
         match &alt.secrets.open_cloud_key {
-            Some(key) if enabled.social => ok("redes sociais", sources::social(http, key, roblox_id).await),
+            Some(key) if enabled.social => {
+                ok("redes sociais", sources::social(http, key, roblox_id).await)
+            }
             _ => None,
         }
     };
     let brave = async {
         match &alt.secrets.brave_key {
-            Some(key) if enabled.brave => ok("Brave", sources::brave_ids(http, key, roblox_id).await),
+            Some(key) if enabled.brave => {
+                ok("Brave", sources::brave_ids(http, key, roblox_id).await)
+            }
             _ => None,
         }
     };
@@ -229,10 +235,11 @@ pub fn pick_candidates(board: &Board, s: &Subject, max: usize) -> Vec<Entry> {
             let same_avatar = snap
                 .avatar_hash
                 .is_some_and(|h| (h ^ avatar).count_ones() <= MAX_AVATAR_DISTANCE);
-            let same_name = snap
-                .names
-                .iter()
-                .any(|theirs| s.discord_names.iter().any(|n| compare::names_match(n, theirs)));
+            let same_name = snap.names.iter().any(|theirs| {
+                s.discord_names
+                    .iter()
+                    .any(|n| compare::names_match(n, theirs))
+            });
             if same_avatar || same_name {
                 let found = board
                     .entries()
@@ -251,7 +258,11 @@ pub fn pick_candidates(board: &Board, s: &Subject, max: usize) -> Vec<Entry> {
 }
 
 async fn gather_candidate(alt: &AltCheck, entry: &Entry, enabled: Enabled) -> Candidate {
-    let snaps = entry.id.map(snapshot::card_key).map(|k| snapshot::for_card(&k)).unwrap_or_default();
+    let snaps = entry
+        .id
+        .map(snapshot::card_key)
+        .map(|k| snapshot::for_card(&k))
+        .unwrap_or_default();
     let mut candidate = Candidate {
         card: entry.clone(),
         names: vec![entry.name.clone()],
@@ -266,7 +277,10 @@ async fn gather_candidate(alt: &AltCheck, entry: &Entry, enabled: Enabled) -> Ca
     let http = &alt.http;
     let social = async {
         match &alt.secrets.open_cloud_key {
-            Some(key) if enabled.social => ok("redes sociais (lista)", sources::social(http, key, id).await),
+            Some(key) if enabled.social => ok(
+                "redes sociais (lista)",
+                sources::social(http, key, id).await,
+            ),
             _ => None,
         }
     };

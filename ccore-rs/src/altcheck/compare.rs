@@ -282,9 +282,8 @@ pub fn evaluate(s: &Subject, c: &Candidate, enabled: Enabled, now: i64) -> Vec<C
     });
 
     let banned = c.card.created_unix;
-    let new_after_ban = |created: i64| {
-        banned > 0 && created > banned && days(now - created) < NEW_ACCOUNT_DAYS
-    };
+    let new_after_ban =
+        |created: i64| banned > 0 && created > banned && days(now - created) < NEW_ACCOUNT_DAYS;
     let roblox_new = s.roblox_created.is_some_and(new_after_ban);
     let discord_new = new_after_ban(s.discord_created);
     out.push(match (roblox_new, discord_new) {
@@ -299,7 +298,10 @@ pub fn evaluate(s: &Subject, c: &Candidate, enabled: Enabled, now: i64) -> Vec<C
         (false, true) => check(
             Kind::ContaNova,
             true,
-            format!("Discord criado {} dias depois do ban", days(s.discord_created - banned)),
+            format!(
+                "Discord criado {} dias depois do ban",
+                days(s.discord_created - banned)
+            ),
         ),
         _ => check(Kind::ContaNova, false, "nenhuma conta nova depois do ban"),
     });
@@ -310,7 +312,10 @@ pub fn evaluate(s: &Subject, c: &Candidate, enabled: Enabled, now: i64) -> Vec<C
             let union = a.union(b).count();
             #[allow(clippy::cast_precision_loss)]
             let jaccard = shared as f64 / union as f64;
-            Some((shared, shared >= MIN_SHARED_ASSETS && jaccard >= MIN_ASSET_JACCARD))
+            Some((
+                shared,
+                shared >= MIN_SHARED_ASSETS && jaccard >= MIN_ASSET_JACCARD,
+            ))
         }
         _ => None,
     };
@@ -319,8 +324,16 @@ pub fn evaluate(s: &Subject, c: &Candidate, enabled: Enabled, now: i64) -> Vec<C
         _ => None,
     };
     out.push(match (shared_assets, same_discord_avatar) {
-        (_, Some(true)) => check(Kind::Avatar, true, "avatar do Discord igual ao do momento do ban"),
-        (Some((n, true)), _) => check(Kind::Avatar, true, format!("{n} itens do avatar Roblox em comum")),
+        (_, Some(true)) => check(
+            Kind::Avatar,
+            true,
+            "avatar do Discord igual ao do momento do ban",
+        ),
+        (Some((n, true)), _) => check(
+            Kind::Avatar,
+            true,
+            format!("{n} itens do avatar Roblox em comum"),
+        ),
         (None, None) => unavailable(Kind::Avatar),
         _ => check(Kind::Avatar, false, "avatares diferentes"),
     });
@@ -425,8 +438,14 @@ mod tests {
 
     #[test]
     fn links_normalizados() {
-        assert_eq!(normalize_url("https://www.YouTube.com/@Fulano/?x=1"), "youtube.com/@fulano");
-        assert_eq!(normalize_url("http://twitch.tv/fulano#a"), "twitch.tv/fulano");
+        assert_eq!(
+            normalize_url("https://www.YouTube.com/@Fulano/?x=1"),
+            "youtube.com/@fulano"
+        );
+        assert_eq!(
+            normalize_url("http://twitch.tv/fulano#a"),
+            "twitch.tv/fulano"
+        );
     }
 
     #[test]
@@ -491,7 +510,11 @@ mod tests {
         s.description = None;
         let checks = evaluate(&s, &candidate(), ALL, NOW);
         assert_eq!(checks.len(), 8);
-        assert!(checks.iter().any(|c| c.kind == Kind::Amizade && !c.positive));
+        assert!(
+            checks
+                .iter()
+                .any(|c| c.kind == Kind::Amizade && !c.positive)
+        );
 
         let only_free = evaluate(&clean(), &candidate(), Enabled::default(), NOW);
         assert_eq!(only_free.len(), 5);
@@ -526,7 +549,10 @@ mod tests {
         s.avatar_assets = Some(HashSet::from([1, 2, 3, 4, 5]));
         c.avatar_assets = Some(HashSet::from([1, 2, 3, 4, 6, 7]));
         let checks = evaluate(&s, &c, Enabled::default(), NOW);
-        assert!(checks.iter().any(|c| c.kind == Kind::Avatar && !c.positive), "4/7 < 0.6");
+        assert!(
+            checks.iter().any(|c| c.kind == Kind::Avatar && !c.positive),
+            "4/7 < 0.6"
+        );
 
         c.avatar_assets = Some(HashSet::from([1, 2, 3, 4, 5]));
         let checks = evaluate(&s, &c, Enabled::default(), NOW);
@@ -542,7 +568,10 @@ mod tests {
 
     #[test]
     fn poucas_comparacoes_nunca_marcam() {
-        let checks = vec![check(Kind::Avatar, true, ""), check(Kind::NomeRoblox, true, "")];
+        let checks = vec![
+            check(Kind::Avatar, true, ""),
+            check(Kind::NomeRoblox, true, ""),
+        ];
         assert!(!flagged(&checks));
     }
 }

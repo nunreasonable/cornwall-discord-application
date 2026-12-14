@@ -109,9 +109,9 @@ struct Avatar {
 
 /// Os itens escolhidos do avatar atual.
 pub async fn avatar_assets(http: &reqwest::Client, roblox_id: u64) -> Result<HashSet<u64>, String> {
-    let avatar: Avatar = get_json(
-        http.get(format!("https://avatar.roblox.com/v1/users/{roblox_id}/avatar")),
-    )
+    let avatar: Avatar = get_json(http.get(format!(
+        "https://avatar.roblox.com/v1/users/{roblox_id}/avatar"
+    )))
     .await?;
     Ok(avatar
         .assets
@@ -179,8 +179,10 @@ pub async fn social(
     roblox_id: u64,
 ) -> Result<Vec<String>, String> {
     let user: CloudUser = get_json(
-        http.get(format!("https://apis.roblox.com/cloud/v2/users/{roblox_id}"))
-            .header("x-api-key", key),
+        http.get(format!(
+            "https://apis.roblox.com/cloud/v2/users/{roblox_id}"
+        ))
+        .header("x-api-key", key),
     )
     .await?;
     Ok(user
@@ -276,7 +278,10 @@ pub async fn discord_avatar_hash(
     user_id: u64,
     avatar: &str,
 ) -> Result<u64, String> {
-    if !avatar.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+    if !avatar
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
         return Err("hash de avatar invalido".to_owned());
     }
     let url = format!("https://cdn.discordapp.com/avatars/{user_id}/{avatar}.png?size=64");
@@ -304,23 +309,29 @@ mod tests {
 
     #[test]
     fn ids_no_texto() {
-        let found: Vec<u64> = id_tokens("perfil 1107970233 e 12, roblox.com/users/30772259/x").collect();
+        let found: Vec<u64> =
+            id_tokens("perfil 1107970233 e 12, roblox.com/users/30772259/x").collect();
         assert_eq!(found, vec![1107970233, 30772259]);
     }
 
     #[test]
     fn dhash_e_estavel_e_separa_imagens() {
-        let gradient = image::DynamicImage::ImageLuma8(image::GrayImage::from_fn(64, 64, |x, _| {
-            image::Luma([u8::try_from(x * 4).unwrap_or(255)])
-        }));
-        let reversed = image::DynamicImage::ImageLuma8(image::GrayImage::from_fn(64, 64, |x, _| {
-            image::Luma([u8::try_from(255 - x * 4).unwrap_or(0)])
-        }));
+        let gradient =
+            image::DynamicImage::ImageLuma8(image::GrayImage::from_fn(64, 64, |x, _| {
+                image::Luma([u8::try_from(x * 4).unwrap_or(255)])
+            }));
+        let reversed =
+            image::DynamicImage::ImageLuma8(image::GrayImage::from_fn(64, 64, |x, _| {
+                image::Luma([u8::try_from(255 - x * 4).unwrap_or(0)])
+            }));
         let a = dhash(&gradient);
         assert_eq!(a, dhash(&gradient));
         assert!((a ^ dhash(&reversed)).count_ones() > 32);
         let bigger = gradient.resize_exact(128, 128, image::imageops::FilterType::Triangle);
-        assert!((a ^ dhash(&bigger)).count_ones() <= 6, "mesma imagem em outro tamanho");
+        assert!(
+            (a ^ dhash(&bigger)).count_ones() <= 6,
+            "mesma imagem em outro tamanho"
+        );
     }
 
     #[test]

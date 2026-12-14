@@ -53,7 +53,11 @@ pub struct Account {
     pub old_names: Vec<String>,
 }
 
-pub fn ownership_evidence(board: &Board, discord_id: u64, accounts: &[Account]) -> Option<Evidence> {
+pub fn ownership_evidence(
+    board: &Board,
+    discord_id: u64,
+    accounts: &[Account],
+) -> Option<Evidence> {
     if let Some(card) = board.by_discord(discord_id) {
         return Some(Evidence {
             rule: Rule::DiscordId,
@@ -104,7 +108,10 @@ mod tests {
         Board::build(
             vec![
                 entry("banido", Some(CardId::Roblox(100))),
-                entry("discordbanido", Some(CardId::Discord(900_000_000_000_000_001))),
+                entry(
+                    "discordbanido",
+                    Some(CardId::Discord(900_000_000_000_000_001)),
+                ),
                 entry("SoNomeAntigo", None),
                 entry("nomecomid", Some(CardId::Roblox(300))),
             ],
@@ -155,7 +162,11 @@ mod tests {
     /// funcao, e um nome parecido no historico tambem nao nega.
     #[test]
     fn nome_parecido_nao_e_prova() {
-        let accounts = [account(555, Source::Bloxlink, &["banido2", "banido_alt", "Banido "])];
+        let accounts = [account(
+            555,
+            Source::Bloxlink,
+            &["banido2", "banido_alt", "Banido "],
+        )];
         assert_eq!(ownership_evidence(&board(), 1, &accounts), None);
     }
 

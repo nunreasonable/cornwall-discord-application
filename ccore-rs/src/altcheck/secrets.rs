@@ -52,15 +52,15 @@ impl std::fmt::Debug for Secrets {
 impl Secrets {
     pub fn load(env_file: &str) -> Self {
         let file = read_env_file(env_file);
-        Self::from_lookup(|name| {
-            std::env::var(name)
-                .ok()
-                .or_else(|| file.get(name).cloned())
-        })
+        Self::from_lookup(|name| std::env::var(name).ok().or_else(|| file.get(name).cloned()))
     }
 
     fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
-        let get = |name: &str| get(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+        let get = |name: &str| {
+            get(name)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        };
         let trello_ttl = get(TRELLO_TTL)
             .and_then(|v| v.parse::<u64>().ok())
             .filter(|&m| m > 0)
