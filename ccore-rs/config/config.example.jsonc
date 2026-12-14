@@ -82,6 +82,10 @@
         "csvColumns": { "username": 0, "rank": 1, "battles": 2, "kills": -1, "deaths": -1, "assists": -1 }
         },
 
+    // Cargos que recebem as DMs do bot em ingles e em portugues. Quem nao tem
+    // nenhum recebe so em ingles.
+    "dmPortugueseRoleIds": [1487938884145778858],
+
     // IA local (llama.cpp, ccore-llm.service na raiz do repositorio). Sempre
     // comeca desligada; liga com "-ia on" (so operatorUserIds).
     // channelIds vazio = qualquer canal. idleOffMinutes 0 = nunca desliga sozinha.
@@ -98,17 +102,25 @@
 
     // Moderacao de perfil em background (ccore-vision em deploy/openrc). Texto
     // (nome, apelido, bio do ROBLOX) e checado sem IA; imagens (avatar, banner,
-    // avatar 3D do ROBLOX) vao ao modelo de visao. Sem o servico no ar, so o
-    // filtro de texto roda. adminUserIds e a UNICA permissao do /moderacao e
-    // dos botoes do alerta (vazia = ninguem). alertChannelId 0 = sem alertas.
-    // sweepHours 0 desliga a varredura. graveTerms: termos extras de ofensa
-    // grave (acao automatica); a n-word ja vem fixa no codigo.
+    // avatar 3D do ROBLOX) vao ao classificador. So conteudo EXPLICITO conta;
+    // sugestivo e ok. Sem o servico no ar, so o filtro de texto roda.
+    // mode: "observar" (so grava e escreve no log, nada vai ao Discord e o
+    // alistamento nao recusa), "alertar" (avisa a staff com botoes, sem acao
+    // automatica, e o alistamento recusa explicito) ou "agir" (alem de avisar,
+    // aplica timeout/DM/apelido). adminUserIds e a UNICA permissao do
+    // /moderacao e dos botoes do alerta (vazia = ninguem). alertChannelId 0 =
+    // sem alertas. feedbackDir recebe a imagem de cada Confirmar (explicito/)
+    // e Falso positivo (ok/), para treinar o classificador. sweepHours 0
+    // desliga a varredura. graveTerms: termos extras de ofensa grave (acao
+    // automatica so no modo agir); a n-word ja vem fixa no codigo.
     "moderation": {
         "enabled": false,
         "endpoint": "http://127.0.0.1:9932",
         "apiKey": null,
         // Ou, em vez do apiKey, o proprio arquivo da chave (criado pelo install.sh).
         "apiKeyFile": "/home/daeese/.config/ccore-vision/api-key",
+        "mode": "observar",
+        "feedbackDir": "/home/daeese/.local/share/ccore-vision/dados/feedback",
         "alertChannelId": 0,
         "adminUserIds": [],
         "autoTimeoutHours": 24,

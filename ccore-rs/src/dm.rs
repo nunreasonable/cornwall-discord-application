@@ -33,6 +33,48 @@ impl DmLimiter {
     }
 }
 
+/// Texto em ingles; para quem tem cargo de portugues, a versao em portugues vai
+/// embaixo.
+pub fn bilingual(en: &str, pt: &str, portuguese: bool) -> String {
+    if portuguese {
+        format!("{en}\n\n🇧🇷 {pt}")
+    } else {
+        en.to_owned()
+    }
+}
+
+/// Igual ao `bilingual`, mas numa linha so (titulo de embed, nome de field).
+pub fn bilingual_inline(en: &str, pt: &str, portuguese: bool) -> String {
+    if portuguese {
+        format!("{en} / 🇧🇷 {pt}")
+    } else {
+        en.to_owned()
+    }
+}
+
+pub fn wants_portuguese(member_roles: &[serenity::RoleId], cfg_roles: &[u64]) -> bool {
+    member_roles.iter().any(|r| cfg_roles.contains(&r.get()))
+}
+
+/// So olha o cache dos servidores do bot (sem HTTP). Membro fora do cache: so ingles.
+pub async fn user_wants_portuguese(
+    ctx: &serenity::Context,
+    user_id: serenity::UserId,
+    cfg_roles: &[u64],
+) -> bool {
+    if cfg_roles.is_empty() {
+        return false;
+    }
+    ctx.cache.guilds().into_iter().any(|id| {
+        ctx.cache.guild(id).is_some_and(|guild| {
+            guild
+                .members
+                .get(&user_id)
+                .is_some_and(|m| wants_portuguese(&m.roles, cfg_roles))
+        })
+    })
+}
+
 pub struct Recipients {
     pub members: Vec<serenity::Member>,
     pub name: String,
@@ -142,13 +184,17 @@ pub struct SendResult {
 /// demais em sequencia: insistir so piora o limite e faz o Discord marcar o bot
 /// como spam. DM fechada sozinha e normal e nao para nada.
 ///
+/// `build(true)` monta a mensagem para quem tem cargo de portugues (cargos em
+/// `pt_roles`), `build(false)` para os outros.
+///
 /// `progress` recebe (enviadas, falhas) depois de cada tentativa, e `cancel` e
 /// olhado antes de cada uma.
 pub async fn send_tracked(
     ctx: &serenity::Context,
     limiter: &DmLimiter,
     members: &[serenity::Member],
-    message: &serenity::CreateMessage,
+    pt_roles: &[u64],
+    build: impl Fn(bool) -> serenity::CreateMessage,
     cancel: &AtomicBool,
     progress: impl Fn(usize, usize),
 ) -> SendResult {
@@ -186,7 +232,8 @@ pub async fn send_tracked(
         }
         limiter.wait().await;
 
-        let Err(cause) = member.user.direct_message(ctx, message.clone()).await else {
+        let message = build(wants_portuguese(&member.roles, pt_roles));
+        let Err(cause) = member.user.direct_message(ctx, message).await else {
             result.delivered.push(member.display_name().to_owned());
             result.sent += 1;
             streak = 0;
@@ -437,6 +484,23 @@ mod tests {
             kind,
             detail: "erro".to_owned(),
         }
+    }
+
+    #[test]
+    fn bilingue_nos_dois_sentidos() {
+        assert_eq!(bilingual("Hello", "Ola", false), "Hello");
+        assert_eq!(bilingual("Hello", "Ola", true), "Hello\n\n🇧🇷 Ola");
+        assert_eq!(bilingual_inline("Code", "Codigo", false), "Code");
+        assert_eq!(bilingual_inline("Code", "Codigo", true), "Code / 🇧🇷 Codigo");
+    }
+
+    #[test]
+    fn cargo_de_portugues() {
+        let roles = [serenity::RoleId::new(1), serenity::RoleId::new(2)];
+        assert!(wants_portuguese(&roles, &[2, 9]));
+        assert!(!wants_portuguese(&roles, &[9]));
+        assert!(!wants_portuguese(&roles, &[]));
+        assert!(!wants_portuguese(&[], &[1]));
     }
 
     #[test]

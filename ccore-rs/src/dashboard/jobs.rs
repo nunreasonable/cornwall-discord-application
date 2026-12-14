@@ -137,7 +137,8 @@ impl Jobs {
         ctx: serenity::Context,
         limiter: Arc<DmLimiter>,
         recipients: dm::Recipients,
-        message: serenity::CreateMessage,
+        pt_roles: Vec<u64>,
+        build: impl Fn(bool) -> serenity::CreateMessage + Send + 'static,
     ) -> Result<Snapshot, String> {
         let job = self.register(&recipients.name, recipients.members.len())?;
         let snapshot = job.snapshot();
@@ -146,7 +147,8 @@ impl Jobs {
                 &ctx,
                 &limiter,
                 &recipients.members,
-                &message,
+                &pt_roles,
+                build,
                 &job.cancel,
                 |sent, failed| job.progress(sent, failed),
             )

@@ -186,6 +186,7 @@ async fn main() -> Result<(), Error> {
                 if let Some(m) = moderation::init(
                     data_config.moderation.as_ref(),
                     &data_config.guild_ids,
+                    &data_config.dm_portuguese_role_ids,
                     http.clone(),
                 ) {
                     m.spawn_sweep(ctx.clone());

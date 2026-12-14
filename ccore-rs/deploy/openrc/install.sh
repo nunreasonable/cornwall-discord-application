@@ -19,11 +19,11 @@ if [ ! -s "$keyfile" ]; then
 fi
 chmod 600 "$keyfile"
 
-# Idem para o modelo de visao da moderacao (moderation.apiKey no config).
+# Idem para o classificador da moderacao (moderation.apiKeyFile no config).
 mkdir -p "$visiondir"
 if [ ! -s "$visionkey" ]; then
 	head -c 32 /dev/urandom | base64 | tr -d '/+=\n' > "$visionkey"
-	echo "Chave criada em $visionkey. Copie o conteudo para moderation.apiKey no config.jsonc do ccore (nao imprimo aqui)."
+	echo "Chave criada em $visionkey. O config do ccore le pelo moderation.apiKeyFile."
 fi
 chmod 600 "$visionkey"
 
@@ -37,11 +37,17 @@ sudo install -m 0755 "$here/ccore-bot" /etc/init.d/ccore-bot
 sudo install -m 0755 "$here/ccore-llm" /etc/init.d/ccore-llm
 [ -e /etc/conf.d/ccore-llm ] || sudo install -m 0644 "$here/ccore-llm.confd" /etc/conf.d/ccore-llm
 sudo install -m 0755 "$here/ccore-vision" /etc/init.d/ccore-vision
-[ -e /etc/conf.d/ccore-vision ] || sudo install -m 0644 "$here/ccore-vision.confd" /etc/conf.d/ccore-vision
+if [ -f /etc/init.d/ccore-vision ]; then
+	sudo cp -p /etc/init.d/ccore-vision "$backup/ccore-vision.$stamp"
+fi
+if [ -f /etc/conf.d/ccore-vision ]; then
+	sudo cp -p /etc/conf.d/ccore-vision "$backup/ccore-vision.confd.$stamp"
+fi
+sudo install -m 0644 "$here/ccore-vision.confd" /etc/conf.d/ccore-vision
 sudo rc-update add ccore-vision default
 
 echo "Instalado. Nada foi reiniciado."
 echo "Aplicar no bot: sudo rc-service ccore-bot restart"
 echo "Modelo (so se for usar): sudo rc-service ccore-llm start"
-echo "Visao (moderacao): sudo rc-service ccore-vision start (precisa do modelo e do mmproj nos caminhos do confd)"
+echo "Visao (moderacao): sudo rc-service ccore-vision restart; depois use o comando visao gpu|cpu|status"
 echo "Desfazer: $here/rollback.sh"

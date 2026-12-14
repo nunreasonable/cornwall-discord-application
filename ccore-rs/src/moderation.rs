@@ -1,8 +1,11 @@
 //! Moderacao de perfil em background. Texto (nome, apelido, bio do ROBLOX) e
 //! checado sem IA; imagens (avatar, banner, avatar 3D do ROBLOX) vao a um
-//! llama-server de visao local (ccore-vision), uma por vez. O veredito fica em
-//! cache por hash da imagem em data/moderation.json; as regras, em
-//! data/moderacao.md. Sem o servico no ar, so o texto roda.
+//! servico classificador local (ccore-vision), uma por vez: POST /classificar
+//! devolve ok ou explicito. So conteudo explicito conta; sugestivo e ok. O
+//! veredito fica em cache por hash da imagem em data/moderation-v2.json. Sem o
+//! servico no ar, so o texto roda.
+//!
+//! O modo (observar, alertar, agir) manda no que vai ao Discord; ver `plan`.
 
 use std::{
     collections::{BTreeMap, HashSet},
@@ -24,47 +27,24 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::{
     blacklist::{contains_term, normalize},
-    config::ModerationConfig,
+    config::{Mode, ModerationConfig},
+    dm,
     embeds::{self, escape_markdown, truncate},
 };
 
-const STORE_PATH: &str = "data/moderation.json";
-const RULES_PATH: &str = "data/moderacao.md";
-const MAX_EXAMPLES: usize = 20;
+// O v2 existe para nunca ler os veredictos errados do modelo antigo.
+const STORE_PATH: &str = "data/moderation-v2.json";
 const MAX_VERDICTS: usize = 5000;
 const MAX_ALERTS: usize = 300;
 const MAX_IMAGE: usize = 4 * 1024 * 1024;
-/// Quantas imagens podem esperar o modelo; passou disso, a checagem desiste.
+/// Quantas imagens podem esperar o servico; passou disso, a checagem desiste.
 const MAX_QUEUE: usize = 64;
-const MAX_RULES_CHARS: usize = 6000;
-const MAX_RULE_CHARS: usize = 300;
-const MODEL_TIMEOUT: Duration = Duration::from_secs(180);
+const MODEL_TIMEOUT: Duration = Duration::from_secs(60);
 const HEALTH_TTL: Duration = Duration::from_secs(60);
 const GATE_LIMIT: Duration = Duration::from_secs(120);
 const SWEEP_PAUSE: Duration = Duration::from_millis(300);
-
-const DEFAULT_RULES: &str = "\
-# Regras de moderação de perfil
-
-## Sugestivo (a staff avalia)
-- Pessoa em roupa de banho ou lingerie, pose provocante ou foco no corpo.
-- Insinuação sexual por texto ou desenho, sem nudez.
-
-## Explícito (ação automática se o modelo tiver certeza)
-- Nudez, genitais ou mamilos à mostra, de pessoa real ou desenho.
-- Ato sexual, ou imagem pornográfica.
-- Gore, corpo mutilado ou violência extrema real.
-
-## Ódio (ação automática se o modelo tiver certeza)
-- Símbolos de ódio (suástica, símbolos de grupos supremacistas).
-- Imagem ou texto que ataca pessoas por raça, religião, gênero ou orientação.
-
-## Permitido
-- Uniforme militar, armas de jogo e cenas de guerra de jogo ou de história.
-- Anime ou desenho com personagem vestido.
-- Avatar de Roblox comum, mesmo com roupas de catálogo.
-- Foto de rosto, animal, meme, logo ou paisagem.
-";
+/// Quantos itens o /moderacao status lista.
+const TOP_CACHED: usize = 10;
 
 // ------------------------------------------------------------------
 // Veredito
@@ -74,21 +54,14 @@ const DEFAULT_RULES: &str = "\
 #[serde(rename_all = "lowercase")]
 pub enum Category {
     Ok,
-    Sugestivo,
     Explicito,
-    Odio,
-    /// O modelo respondeu lixo ou faltou campo: a staff decide.
-    Indeterminado,
 }
 
 impl Category {
     fn label(self) -> &'static str {
         match self {
             Self::Ok => "ok",
-            Self::Sugestivo => "sugestivo",
             Self::Explicito => "explícito",
-            Self::Odio => "ódio",
-            Self::Indeterminado => "indeterminado",
         }
     }
 }
@@ -97,9 +70,11 @@ impl Category {
 pub struct Verdict {
     pub category: Category,
     pub reason: String,
+    /// Probabilidade de ser explicito, de 0 a 1.
     pub confidence: f64,
 }
 
+/// O que um achado pede ao Discord. Tudo que nao e `Nothing` mexe la.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Nothing,
@@ -107,97 +82,74 @@ pub enum Action {
     Auto,
 }
 
-/// Ok nao faz nada; so explicito e odio com confianca de `min` para cima agem
-/// sozinhos. Indeterminado nunca age sozinho.
-pub fn decide(verdict: &Verdict, min: f64) -> Action {
-    match verdict.category {
-        Category::Ok => Action::Nothing,
-        Category::Sugestivo | Category::Indeterminado => Action::Alert,
-        Category::Explicito | Category::Odio => {
-            if verdict.confidence >= min {
-                Action::Auto
-            } else {
-                Action::Alert
-            }
-        }
+/// Observar nunca pede nada. Alertar so avisa. Agir: texto grave e imagem com
+/// confianca de `min` para cima agem sozinhos; o resto so avisa.
+pub fn decide(mode: Mode, verdict: &Verdict, grave: bool, min: f64) -> Action {
+    if verdict.category == Category::Ok {
+        return Action::Nothing;
+    }
+    match mode {
+        Mode::Observar => Action::Nothing,
+        Mode::Alertar => Action::Alert,
+        Mode::Agir if grave || verdict.confidence >= min => Action::Auto,
+        Mode::Agir => Action::Alert,
     }
 }
 
-fn unclear(reason: &str) -> Verdict {
-    Verdict {
-        category: Category::Indeterminado,
-        reason: reason.to_owned(),
-        confidence: 0.0,
+/// Resumo do que fazer no Discord com os achados novos.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Plan {
+    /// Mandar o alerta para a staff.
+    pub alert: bool,
+    /// Timeout, DM e apelido.
+    pub auto: bool,
+}
+
+pub fn plan(mode: Mode, fresh: &[Finding], min: f64) -> Plan {
+    let actions: Vec<Action> = fresh
+        .iter()
+        .map(|f| decide(mode, &f.verdict, f.grave, min))
+        .collect();
+    let auto = actions.contains(&Action::Auto);
+    Plan {
+        alert: auto || actions.contains(&Action::Alert),
+        auto,
     }
 }
 
-/// Tira os blocos <think>...</think>. Sem o "<think>" de abertura (alguns
-/// templates o engolem), vale o que vem depois do ultimo "</think>"; bloco
-/// aberto e nunca fechado leva o resto do texto junto.
-fn strip_think(text: &str) -> String {
-    let mut out = text.to_owned();
-    if !out.contains("<think>")
-        && let Some(i) = out.rfind("</think>")
-    {
-        out = out[i + "</think>".len()..].to_owned();
-    }
-    while let Some(start) = out.find("<think>") {
-        match out[start..].find("</think>") {
-            Some(len) => out.replace_range(start..start + len + "</think>".len(), ""),
-            None => out.truncate(start),
-        }
-    }
-    out
+/// O alistamento so recusa fora do modo observar.
+pub fn gate_refuses(mode: Mode, has_findings: bool) -> bool {
+    has_findings && mode != Mode::Observar
 }
 
-/// Aceita cerca ```json, texto em volta e campos faltando. O que nao der para
-/// ler vira Indeterminado.
-pub fn parse_verdict(raw: &str) -> Verdict {
-    let text = strip_think(raw);
-    for (i, _) in text.match_indices('{') {
-        let mut values =
-            serde_json::Deserializer::from_str(&text[i..]).into_iter::<serde_json::Value>();
-        if let Some(Ok(serde_json::Value::Object(map))) = values.next() {
-            return verdict_from(&map);
-        }
-    }
-    unclear("resposta do modelo sem JSON")
+#[derive(Deserialize)]
+struct Classification {
+    categoria: String,
+    confianca: f64,
+    #[serde(default)]
+    limiar: f64,
 }
 
-fn verdict_from(map: &serde_json::Map<String, serde_json::Value>) -> Verdict {
-    let category = match map.get("categoria").and_then(|v| v.as_str()) {
-        Some(text) => match normalize(text).trim() {
-            "ok" => Category::Ok,
-            "sugestivo" => Category::Sugestivo,
-            "explicito" => Category::Explicito,
-            "odio" => Category::Odio,
-            _ => Category::Indeterminado,
-        },
-        None => Category::Indeterminado,
+/// Le a resposta do /classificar. Categoria desconhecida e erro: nao entra no cache.
+fn parse_classification(raw: &str) -> Result<Verdict, String> {
+    let c: Classification =
+        serde_json::from_str(raw).map_err(|e| format!("resposta do servico invalida: {e}"))?;
+    let category = match normalize(&c.categoria).trim() {
+        "ok" => Category::Ok,
+        "explicito" => Category::Explicito,
+        other => return Err(format!("categoria desconhecida: {}", truncate(other, 40))),
     };
-    let reason = map
-        .get("motivo")
-        .and_then(|v| v.as_str())
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    let confidence = match map.get("confianca") {
-        Some(serde_json::Value::Number(n)) => n.as_f64(),
-        Some(serde_json::Value::String(s)) => s.trim().parse().ok(),
-        _ => None,
+    if !c.confianca.is_finite() {
+        return Err("confianca invalida".to_owned());
     }
-    .filter(|c| c.is_finite())
-    .map_or(0.0, |c| if c > 1.0 && c <= 100.0 { c / 100.0 } else { c })
-    .clamp(0.0, 1.0);
-    Verdict {
+    Ok(Verdict {
         category,
-        reason: if reason.is_empty() && category == Category::Indeterminado {
-            "campo categoria ausente ou inválido".to_owned()
-        } else {
-            reason
-        },
-        confidence,
-    }
+        reason: format!(
+            "classificador, limiar {:.0}%",
+            c.limiar.clamp(0.0, 1.0) * 100.0
+        ),
+        confidence: c.confianca.clamp(0.0, 1.0),
+    })
 }
 
 // ------------------------------------------------------------------
@@ -377,16 +329,20 @@ struct Entry {
     /// A staff ja foi avisada: nao repete o alerta a cada evento.
     alerted: bool,
     at: DateTime<Utc>,
+    /// Onde a imagem esta, para o /moderacao status.
+    #[serde(default)]
+    url: Option<String>,
 }
 
 impl Entry {
-    fn new(verdict: &Verdict) -> Self {
+    fn new(verdict: &Verdict, url: Option<&str>) -> Self {
         Self {
             category: verdict.category,
             reason: verdict.reason.clone(),
             confidence: verdict.confidence,
             alerted: false,
             at: Utc::now(),
+            url: url.map(str::to_owned),
         }
     }
 
@@ -397,14 +353,6 @@ impl Entry {
             confidence: self.confidence,
         }
     }
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Example {
-    category: Category,
-    reason: String,
-    false_positive: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -422,13 +370,13 @@ struct AlertRec {
 #[serde(default, rename_all = "camelCase")]
 struct Store {
     verdicts: BTreeMap<String, Entry>,
-    examples: Vec<Example>,
     alerts: Vec<AlertRec>,
 }
 
 impl Store {
-    fn put(&mut self, key: &str, verdict: &Verdict) {
-        self.verdicts.insert(key.to_owned(), Entry::new(verdict));
+    fn put(&mut self, key: &str, verdict: &Verdict, url: &str) {
+        self.verdicts
+            .insert(key.to_owned(), Entry::new(verdict, Some(url)));
         if self.verdicts.len() > MAX_VERDICTS
             && let Some(oldest) = self
                 .verdicts
@@ -444,15 +392,8 @@ impl Store {
         for (key, verdict) in items {
             self.verdicts
                 .entry(key.clone())
-                .or_insert_with(|| Entry::new(verdict))
+                .or_insert_with(|| Entry::new(verdict, None))
                 .alerted = true;
-        }
-    }
-
-    fn add_example(&mut self, example: Example) {
-        self.examples.push(example);
-        if self.examples.len() > MAX_EXAMPLES {
-            self.examples.remove(0);
         }
     }
 
@@ -467,41 +408,39 @@ impl Store {
         self.alerts.iter().find(|a| a.id == id).cloned()
     }
 
-    fn first_entry(&self, rec: &AlertRec) -> Option<&Entry> {
-        rec.keys.iter().find_map(|k| self.verdicts.get(k))
-    }
-
-    /// Guarda o caso como exemplo para o prompt.
-    fn confirm(&mut self, id: &str) -> Option<AlertRec> {
-        let rec = self.alert(id)?;
-        if let Some(entry) = self.first_entry(&rec).cloned() {
-            self.add_example(Example {
-                category: entry.category,
-                reason: entry.reason,
-                false_positive: false,
-            });
-        }
-        Some(rec)
-    }
-
-    /// As chaves do alerta passam a valer como ok, e o caso vira exemplo.
+    /// As chaves do alerta passam a valer como ok. A confianca fica como o
+    /// classificador deu, para a lista do status mostrar o que errou.
     fn false_positive(&mut self, id: &str) -> Option<AlertRec> {
         let rec = self.alert(id)?;
-        if let Some(entry) = self.first_entry(&rec).cloned() {
-            self.add_example(Example {
-                category: entry.category,
-                reason: entry.reason,
-                false_positive: true,
-            });
-        }
         for key in &rec.keys {
             if let Some(entry) = self.verdicts.get_mut(key) {
                 entry.category = Category::Ok;
-                entry.confidence = 1.0;
                 entry.alerted = true;
             }
         }
         Some(rec)
+    }
+
+    /// (ok, explicitos) entre os veredictos guardados.
+    fn counts(&self) -> (usize, usize) {
+        let explicit = self
+            .verdicts
+            .values()
+            .filter(|e| e.category == Category::Explicito)
+            .count();
+        (self.verdicts.len() - explicit, explicit)
+    }
+
+    /// Imagens do cache com maior confianca primeiro.
+    fn top(&self, n: usize) -> Vec<(&String, &Entry)> {
+        let mut items: Vec<_> = self
+            .verdicts
+            .iter()
+            .filter(|(_, e)| e.url.is_some())
+            .collect();
+        items.sort_by(|a, b| b.1.confidence.total_cmp(&a.1.confidence));
+        items.truncate(n);
+        items
     }
 }
 
@@ -562,96 +501,6 @@ fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
 
 fn read_only<R>(f: impl FnOnce(&Store) -> R) -> R {
     f(&lock())
-}
-
-// ------------------------------------------------------------------
-// Regras (data/moderacao.md)
-// ------------------------------------------------------------------
-
-static RULES_LOCK: Mutex<()> = Mutex::new(());
-
-fn rules_guard() -> MutexGuard<'static, ()> {
-    RULES_LOCK.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Le o arquivo; sem ele, cria com o conjunto inicial.
-fn load_rules() -> String {
-    match std::fs::read_to_string(RULES_PATH) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            if let Err(e) = write_atomic(RULES_PATH, DEFAULT_RULES.as_bytes()) {
-                warn!("nao consegui criar {RULES_PATH}: {e}");
-            }
-            DEFAULT_RULES.to_owned()
-        }
-        Err(e) => {
-            warn!("nao consegui ler {RULES_PATH}: {e}");
-            DEFAULT_RULES.to_owned()
-        }
-    }
-}
-
-fn bullets(text: &str) -> Vec<&str> {
-    text.lines()
-        .filter_map(|l| l.trim_start().strip_prefix("- "))
-        .collect()
-}
-
-fn add_bullet(text: &str, rule: &str) -> String {
-    let mut out = text.trim_end().to_owned();
-    out.push_str("\n- ");
-    out.push_str(rule);
-    out.push('\n');
-    out
-}
-
-/// Tira a n-esima regra (1 em diante). Devolve o texto novo e a regra tirada.
-fn remove_bullet(text: &str, n: usize) -> Option<(String, String)> {
-    let mut seen = 0;
-    let mut removed = None;
-    let mut kept: Vec<&str> = Vec::new();
-    for line in text.lines() {
-        if let Some(rule) = line.trim_start().strip_prefix("- ") {
-            seen += 1;
-            if seen == n {
-                removed = Some(rule.to_owned());
-                continue;
-            }
-        }
-        kept.push(line);
-    }
-    removed.map(|r| (kept.join("\n") + "\n", r))
-}
-
-pub fn rules_list() -> Vec<String> {
-    let _guard = rules_guard();
-    bullets(&load_rules())
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
-}
-
-pub fn rule_add(rule: &str) -> Result<usize, String> {
-    let rule = rule.split_whitespace().collect::<Vec<_>>().join(" ");
-    if rule.is_empty() {
-        return Err("A regra está vazia.".to_owned());
-    }
-    if rule.chars().count() > MAX_RULE_CHARS {
-        return Err(format!("A regra passa de {MAX_RULE_CHARS} caracteres."));
-    }
-    let _guard = rules_guard();
-    let text = add_bullet(&load_rules(), &rule);
-    write_atomic(RULES_PATH, text.as_bytes()).map_err(|e| format!("Não consegui gravar: {e}"))?;
-    Ok(bullets(&text).len())
-}
-
-pub fn rule_remove(n: usize) -> Result<String, String> {
-    let _guard = rules_guard();
-    let Some((text, removed)) = remove_bullet(&load_rules(), n) else {
-        return Err("Não existe regra com esse número.".to_owned());
-    };
-    write_atomic(RULES_PATH, text.as_bytes()).map_err(|e| format!("Não consegui gravar: {e}"))?;
-    Ok(removed)
 }
 
 // ------------------------------------------------------------------
@@ -733,33 +582,38 @@ impl Subject {
 
     /// (rotulo, chave do cache, URL) das imagens do Discord.
     fn discord_images(&self) -> Vec<(&'static str, String, String)> {
-        let uid = self.user_id.get();
+        let images = [
+            ("Avatar do Discord", "avatar", &self.avatar),
+            ("Avatar do servidor", "avatar-servidor", &self.guild_avatar),
+            ("Banner do Discord", "banner", &self.banner),
+        ];
         let mut out = Vec::new();
-        if let Some(hash) = &self.avatar {
-            out.push((
-                "Avatar do Discord",
-                image_key("avatar", hash),
-                format!("https://cdn.discordapp.com/avatars/{uid}/{hash}.png?size=256"),
-            ));
-        }
-        if let Some(hash) = &self.guild_avatar {
-            out.push((
-                "Avatar do servidor",
-                image_key("avatar-servidor", hash),
-                format!(
-                    "https://cdn.discordapp.com/guilds/{}/users/{uid}/avatars/{hash}.png?size=256",
-                    self.guild_id.get()
-                ),
-            ));
-        }
-        if let Some(hash) = &self.banner {
-            out.push((
-                "Banner do Discord",
-                image_key("banner", hash),
-                format!("https://cdn.discordapp.com/banners/{uid}/{hash}.png?size=512"),
-            ));
+        for (label, kind, hash) in images {
+            let Some(hash) = hash else { continue };
+            let key = image_key(kind, hash);
+            if let Some(url) = url_for_key(&key, self.guild_id.get(), self.user_id.get()) {
+                out.push((label, key, url));
+            }
         }
         out
+    }
+}
+
+/// A URL da imagem a partir da chave do cache. None para chave de texto.
+pub fn url_for_key(key: &str, guild_id: u64, user_id: u64) -> Option<String> {
+    let (kind, id) = key.split_once(':')?;
+    match kind {
+        "avatar" => Some(format!(
+            "https://cdn.discordapp.com/avatars/{user_id}/{id}.png?size=256"
+        )),
+        "avatar-servidor" => Some(format!(
+            "https://cdn.discordapp.com/guilds/{guild_id}/users/{user_id}/avatars/{id}.png?size=256"
+        )),
+        "banner" => Some(format!(
+            "https://cdn.discordapp.com/banners/{user_id}/{id}.png?size=512"
+        )),
+        "roblox" => id.starts_with("https://").then(|| id.to_owned()),
+        _ => None,
     }
 }
 
@@ -818,11 +672,13 @@ struct AutoOutcome {
 pub struct Moderation {
     cfg: ModerationConfig,
     guilds: Vec<u64>,
-    /// Fala com o llama-server no loopback (o `http::client` recusa loopback).
+    /// Cargos que recebem a DM tambem em portugues.
+    pt_roles: Vec<u64>,
+    /// Fala com o servico de visao no loopback (o `http::client` recusa loopback).
     model: reqwest::Client,
     /// Downloads de CDN e APIs do ROBLOX, com a protecao contra IP interno.
     cdn: reqwest::Client,
-    /// No maximo uma chamada ao modelo por vez.
+    /// No maximo uma chamada ao servico por vez.
     gate: Semaphore,
     waiting: AtomicUsize,
     health: Mutex<Option<(Instant, bool)>>,
@@ -840,6 +696,7 @@ pub fn get() -> Option<&'static Arc<Moderation>> {
 pub fn init(
     cfg: Option<&ModerationConfig>,
     guilds: &[u64],
+    pt_roles: &[u64],
     cdn: reqwest::Client,
 ) -> Option<&'static Arc<Moderation>> {
     let cfg = cfg.filter(|c| c.enabled)?;
@@ -859,9 +716,11 @@ pub fn init(
     if cfg.admin_user_ids.is_empty() {
         warn!("moderation.adminUserIds vazio: ninguem pode usar o /moderacao nem os botoes");
     }
+    info!("moderacao: modo {}", cfg.mode.label());
     let me = Arc::new(Moderation {
         cfg: cfg.clone(),
         guilds: guilds.to_vec(),
+        pt_roles: pt_roles.to_vec(),
         model,
         cdn,
         gate: Semaphore::new(1),
@@ -875,49 +734,13 @@ pub fn init(
 }
 
 #[derive(Deserialize)]
-struct Completion {
-    choices: Vec<Choice>,
-}
-
-#[derive(Deserialize)]
-struct Choice {
-    message: ChoiceMessage,
-}
-
-#[derive(Deserialize)]
-struct ChoiceMessage {
-    content: Option<String>,
+struct Health {
+    #[serde(default)]
+    device: String,
 }
 
 fn lock_mutex<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn build_prompt(rules: &str, examples: &[Example]) -> String {
-    let mut text = format!(
-        "Você modera imagens de perfil de um servidor de Discord de uma comunidade de Roblox. \
-         Classifique a imagem em UMA categoria: ok, sugestivo, explicito ou odio. Responda SOMENTE \
-         com JSON em uma linha, sem texto fora dele: \
-         {{\"categoria\":\"ok|sugestivo|explicito|odio\",\"motivo\":\"frase curta\",\"confianca\":0.0}}. \
-         confianca vai de 0 a 1. Na dúvida entre ok e sugestivo, escolha sugestivo; só use explicito \
-         ou odio quando estiver claro.\n\nRegras:\n{}",
-        truncate(rules, MAX_RULES_CHARS)
-    );
-    if !examples.is_empty() {
-        text.push_str("\n\nCasos já revisados pela staff:\n");
-        for ex in examples {
-            let line = truncate(&ex.reason.replace('\n', " "), 120);
-            if ex.false_positive {
-                text.push_str(&format!(
-                    "- era ok (a IA tinha dito {}): {line}\n",
-                    ex.category.label()
-                ));
-            } else {
-                text.push_str(&format!("- confirmado {}: {line}\n", ex.category.label()));
-            }
-        }
-    }
-    text
 }
 
 impl Moderation {
@@ -938,19 +761,29 @@ impl Moderation {
             return up;
         }
         let base = self.cfg.endpoint.trim_end_matches('/');
-        let up = self
+        let response = self
             .model
             .get(format!("{base}/health"))
             .timeout(Duration::from_secs(2))
             .send()
             .await
-            .is_ok_and(|r| r.status().is_success());
+            .ok()
+            .filter(|r| r.status().is_success());
+        let up = response.is_some();
+        let device = match response {
+            Some(r) => r
+                .json::<Health>()
+                .await
+                .map(|h| h.device)
+                .unwrap_or_default(),
+            None => String::new(),
+        };
         let before = lock_mutex(&self.health)
             .replace((Instant::now(), up))
             .map(|(_, up)| up);
         if before != Some(up) {
             if up {
-                info!("moderacao: servico de visao no ar");
+                info!("moderacao: servico de visao no ar (device: {device})");
             } else {
                 warn!(
                     "moderacao: servico de visao fora do ar em {base}; so o filtro de texto roda"
@@ -991,68 +824,32 @@ impl Moderation {
         Ok(body)
     }
 
-    async fn ask_model(
-        &self,
-        rules: &str,
-        examples: &[Example],
-        label: &str,
-        png: &[u8],
-    ) -> Result<Verdict, String> {
+    async fn classify(&self, url: &str) -> Result<Verdict, String> {
+        let png = self.download(url).await?;
         if self.waiting.fetch_add(1, Ordering::SeqCst) >= MAX_QUEUE {
             self.waiting.fetch_sub(1, Ordering::SeqCst);
-            return Err("fila do modelo cheia".to_owned());
+            return Err("fila do servico cheia".to_owned());
         }
         let permit = self.gate.acquire().await;
         self.waiting.fetch_sub(1, Ordering::SeqCst);
         let _permit = permit.map_err(|e| e.to_string())?;
 
-        let data_url = format!(
-            "data:image/png;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(png)
-        );
         let body = json!({
-            "messages": [
-                { "role": "system", "content": build_prompt(rules, examples) },
-                { "role": "user", "content": [
-                    { "type": "text", "text": format!("Imagem: {label}. Classifique.") },
-                    { "type": "image_url", "image_url": { "url": data_url } },
-                ] },
-            ],
-            "temperature": 0,
-            "max_tokens": 200,
-            "stream": false,
+            "imagem": base64::engine::general_purpose::STANDARD.encode(&png),
         });
         let base = self.cfg.endpoint.trim_end_matches('/');
-        let response = self
+        let text = self
             .model
-            .post(format!("{base}/v1/chat/completions"))
+            .post(format!("{base}/classificar"))
             .json(&body)
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
-            .map_err(|e| e.without_url().to_string())?;
-        let completion: Completion = response
-            .json()
+            .map_err(|e| e.without_url().to_string())?
+            .text()
             .await
             .map_err(|e| e.without_url().to_string())?;
-        let text = completion
-            .choices
-            .into_iter()
-            .next()
-            .and_then(|c| c.message.content)
-            .unwrap_or_default();
-        Ok(parse_verdict(&text))
-    }
-
-    async fn classify(
-        &self,
-        rules: &str,
-        examples: &[Example],
-        label: &str,
-        url: &str,
-    ) -> Result<Verdict, String> {
-        let png = self.download(url).await?;
-        self.ask_model(rules, examples, label, &png).await
+        parse_classification(&text)
     }
 
     pub async fn fetch_roblox(&self, id: u64) -> Option<RobloxProfile> {
@@ -1147,15 +944,13 @@ impl Moderation {
         {
             images.push(("Avatar 3D do Roblox", image_key("roblox", &url), url));
         }
-        let rules = load_rules();
-        let examples = read_only(|st| st.examples.clone());
         for (source, key, url) in images {
             report.checked += 1;
             let (verdict, seen) = match read_only(|st| st.verdicts.get(&key).cloned()) {
                 Some(entry) => (entry.verdict(), entry.alerted),
-                None => match self.classify(&rules, &examples, source, &url).await {
+                None => match self.classify(&url).await {
                     Ok(verdict) => {
-                        with_store(|st| st.put(&key, &verdict));
+                        with_store(|st| st.put(&key, &verdict, &url));
                         (verdict, false)
                     }
                     Err(cause) => {
@@ -1222,11 +1017,12 @@ impl Moderation {
         if fresh.is_empty() {
             return;
         }
-        let min = self.cfg.auto_min_confidence;
-        let auto = fresh
-            .iter()
-            .any(|f| f.grave || decide(&f.verdict, min) == Action::Auto);
-        let outcome = if auto {
+        let plan = plan(self.cfg.mode, &fresh, self.cfg.auto_min_confidence);
+        if !plan.alert {
+            log_observed(s.user_id.get(), &fresh);
+            return;
+        }
+        let outcome = if plan.auto {
             Some(self.auto_action(ctx, s, &fresh).await)
         } else {
             None
@@ -1276,17 +1072,29 @@ impl Moderation {
             }
         }
 
-        let text = format!(
+        let en = format!(
+            "Your profile in the server was flagged by automatic moderation ({}). \
+             You were timed out for {hours} h{}. Change what is needed; \
+             staff can review it if this was a mistake.",
+            reason_summary(fresh, false),
+            if nick_grave {
+                " and your nickname was removed"
+            } else {
+                ""
+            },
+        );
+        let pt = format!(
             "Seu perfil no servidor foi sinalizado pela moderação automática ({}). \
              Você ficou em silêncio por {hours} h{}. Troque o que for preciso; \
              a staff pode revisar se foi engano.",
-            reason_summary(fresh),
+            reason_summary(fresh, true),
             if nick_grave {
                 " e seu apelido foi removido"
             } else {
                 ""
             },
         );
+        let text = dm::bilingual(&en, &pt, dm::wants_portuguese(&s.roles, &self.pt_roles));
         let sent = async {
             let dm = s.user_id.create_dm_channel(ctx).await?;
             dm.id
@@ -1410,6 +1218,24 @@ impl Moderation {
         }
     }
 
+    /// Guarda as imagens do alerta em `feedbackDir/<label>/`, para treinar o
+    /// classificador. O alerta so tem as chaves: a imagem vem do CDN de novo.
+    async fn save_feedback(&self, rec: &AlertRec, label: &str) {
+        for key in &rec.keys {
+            let Some(url) = url_for_key(key, rec.guild_id, rec.user_id) else {
+                continue;
+            };
+            let saved = match self.download(&url).await {
+                Ok(bytes) => write_feedback(&self.cfg.feedback_dir, label, key, &bytes),
+                Err(cause) => Err(cause),
+            };
+            match saved {
+                Ok(()) => info!("moderacao: feedback {label} gravado ({key})"),
+                Err(cause) => warn!("moderacao: feedback de {key} nao gravado: {cause}"),
+            }
+        }
+    }
+
     /// Embed da checagem manual (/moderacao checar).
     pub fn report_embed(&self, s: &Subject, report: &Report) -> serenity::CreateEmbed {
         let mut embed = serenity::CreateEmbed::new()
@@ -1448,12 +1274,13 @@ impl Moderation {
     }
 
     pub async fn status(&self) -> Vec<(&'static str, String)> {
-        let (verdicts, examples) = read_only(|st| (st.verdicts.len(), st.examples.len()));
+        let (ok, explicit) = read_only(Store::counts);
         let last = lock_mutex(&self.last_sweep).map_or_else(
             || "ainda não rodou".to_owned(),
             |t| format!("<t:{}:R>", t.timestamp()),
         );
         vec![
+            ("Modo", self.cfg.mode.label().to_owned()),
             (
                 "Serviço de visão",
                 if self.vision_up().await {
@@ -1463,11 +1290,11 @@ impl Moderation {
                 }
                 .to_owned(),
             ),
-            ("Veredictos em cache", verdicts.to_string()),
-            ("Exemplos no prompt", format!("{examples}/{MAX_EXAMPLES}")),
-            ("Regras", rules_list().len().to_string()),
+            ("Veredictos em cache", (ok + explicit).to_string()),
+            ("Ok", ok.to_string()),
+            ("Explícito", explicit.to_string()),
             (
-                "Fila do modelo",
+                "Fila do serviço",
                 self.waiting.load(Ordering::SeqCst).to_string(),
             ),
             ("Última varredura", last),
@@ -1488,8 +1315,26 @@ impl Moderation {
         ]
     }
 
+    /// Os itens do cache com maior confianca, um por linha, com a URL em spoiler.
+    pub fn top_lines(&self) -> Vec<String> {
+        read_only(|st| {
+            st.top(TOP_CACHED)
+                .into_iter()
+                .filter_map(|(key, e)| {
+                    let kind = key.split(':').next().unwrap_or_default();
+                    Some(format!(
+                        "{:.0}% {} `{kind}` ||{}||",
+                        e.confidence * 100.0,
+                        e.category.label(),
+                        e.url.as_deref()?
+                    ))
+                })
+                .collect()
+        })
+    }
+
     /// Varredura lenta: um membro por vez, direto do REST. Quem ja esta no
-    /// cache nao volta para o modelo.
+    /// cache nao volta para o servico.
     pub fn spawn_sweep(self: &Arc<Self>, ctx: serenity::Context) {
         if self.cfg.sweep_hours == 0 {
             return;
@@ -1537,23 +1382,72 @@ impl Moderation {
     }
 }
 
-fn reason_summary(fresh: &[Finding]) -> String {
+/// Os motivos da DM, em ingles ou em portugues.
+fn reason_summary(fresh: &[Finding], portuguese: bool) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for f in fresh {
-        let part = if f.grave {
-            "ofensa grave no nome, apelido ou bio"
-        } else {
-            match f.verdict.category {
-                Category::Explicito => "imagem de perfil explícita",
-                Category::Odio => "imagem de perfil com conteúdo de ódio",
-                _ => "perfil inadequado",
-            }
+        let part = match (f.grave, portuguese) {
+            (true, false) => "serious offensive language in name, nickname or bio",
+            (true, true) => "ofensa grave no nome, apelido ou bio",
+            (false, false) => "explicit profile image",
+            (false, true) => "imagem de perfil explícita",
         };
         if !parts.contains(&part) {
             parts.push(part);
         }
     }
     parts.join(", ")
+}
+
+/// Modo observar: so o log, com o usuario, a chave e a confianca.
+fn log_observed(user_id: u64, findings: &[Finding]) {
+    for f in findings {
+        info!(
+            "moderacao (observar): usuario {user_id} chave {} confianca {:.3}",
+            f.key, f.verdict.confidence
+        );
+    }
+}
+
+/// Extensao pelos primeiros bytes; o CDN nem sempre devolve PNG.
+fn image_ext(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(b"\x89PNG") {
+        "png"
+    } else if bytes.starts_with(&[0xFF, 0xD8]) {
+        "jpg"
+    } else if bytes.starts_with(b"GIF8") {
+        "gif"
+    } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "webp"
+    } else {
+        "bin"
+    }
+}
+
+/// `dir/<label>/<hash da chave>.<ext>`.
+fn feedback_path(dir: &str, label: &str, key: &str, ext: &str) -> std::path::PathBuf {
+    std::path::Path::new(dir)
+        .join(label)
+        .join(format!("{:016x}.{ext}", fnv(key)))
+}
+
+/// Pastas 0700 e arquivo 0600. Se a mesma imagem ja estava no outro rotulo
+/// (alguem confirmou e depois marcou falso positivo), tira de la.
+fn write_feedback(dir: &str, label: &str, key: &str, bytes: &[u8]) -> Result<(), String> {
+    use std::os::unix::fs::DirBuilderExt;
+    let ext = image_ext(bytes);
+    let path = feedback_path(dir, label, key, ext);
+    let parent = path.parent().ok_or("caminho sem pasta")?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(parent)
+        .map_err(|e| e.to_string())?;
+    let name = path.to_str().ok_or("caminho invalido")?;
+    write_atomic(name, bytes).map_err(|e| e.to_string())?;
+    let other = if label == "ok" { "explicito" } else { "ok" };
+    let _ = std::fs::remove_file(feedback_path(dir, other, key, ext));
+    Ok(())
 }
 
 /// Por que o bot nao pode agir nessa pessoa, ou None se pode.
@@ -1633,7 +1527,8 @@ pub fn on_member_update(ctx: &serenity::Context, event: &serenity::GuildMemberUp
     spawn_process(ctx, Subject::from_update(event), Trigger::Atualizacao);
 }
 
-/// Portao do alistamento: Some(embed de recusa) quando o perfil nao e `ok`.
+/// Portao do alistamento: Some(embed de recusa) quando o perfil nao e `ok`
+/// (no modo observar nunca recusa).
 /// Servico de visao fora do ar nao barra ninguem; so o texto vale.
 pub async fn enlist_gate(
     ctx: &serenity::Context,
@@ -1656,7 +1551,8 @@ pub async fn enlist_gate(
         .into_iter()
         .filter(|f| f.verdict.category != Category::Ok)
         .collect();
-    if bad.is_empty() {
+    if !gate_refuses(me.cfg.mode, !bad.is_empty()) {
+        log_observed(subject.user_id.get(), &bad);
         return None;
     }
     let fresh: Vec<Finding> = bad.iter().filter(|f| !f.seen).cloned().collect();
@@ -1698,7 +1594,7 @@ pub async fn on_component(ctx: &serenity::Context, press: &serenity::ComponentIn
     }
 
     let rec = match act {
-        "conf" => with_store(|st| st.confirm(alert_id)),
+        "conf" => read_only(|st| st.alert(alert_id)),
         "fp" => with_store(|st| st.false_positive(alert_id)),
         "undo" => read_only(|st| st.alert(alert_id)),
         _ => return,
@@ -1716,6 +1612,13 @@ pub async fn on_component(ctx: &serenity::Context, press: &serenity::ComponentIn
             .await;
         return;
     };
+
+    // Baixar a imagem demora mais que os 3 s da interacao: roda a parte.
+    if act != "undo" {
+        let (me, rec) = (Arc::clone(me), rec.clone());
+        let label = if act == "fp" { "ok" } else { "explicito" };
+        tokio::spawn(async move { me.save_feedback(&rec, label).await });
+    }
 
     // Falso positivo e Desfazer tiram o silencio que o bot pôs.
     let lifted = if rec.auto && act != "conf" {
@@ -1780,88 +1683,112 @@ mod tests {
         }
     }
 
-    #[test]
-    fn parse_json_valido() {
-        let v = parse_verdict(r#"{"categoria":"explicito","motivo":"nudez","confianca":0.93}"#);
-        assert_eq!(v.category, Category::Explicito);
-        assert_eq!(v.reason, "nudez");
-        assert!((v.confidence - 0.93).abs() < 1e-9);
-    }
-
-    #[test]
-    fn parse_com_think_e_cerca() {
-        let raw = "<think>hmm {\"categoria\":\"odio\"} talvez</think>\n```json\n{\"categoria\":\"ok\",\"motivo\":\"foto\",\"confianca\":0.9}\n```";
-        let v = parse_verdict(raw);
-        assert_eq!(v.category, Category::Ok);
-        assert_eq!(v.reason, "foto");
-    }
-
-    #[test]
-    fn parse_think_sem_abertura_e_texto_em_volta() {
-        let v = parse_verdict(
-            "pensando...</think>Resposta: {\"categoria\":\"sugestivo\",\"confianca\":0.6} fim",
-        );
-        assert_eq!(v.category, Category::Sugestivo);
-        assert!((v.confidence - 0.6).abs() < 1e-9);
-    }
-
-    #[test]
-    fn parse_aceita_acento_caixa_e_porcentagem() {
-        let v = parse_verdict(r#"{"categoria":"Explícito","confianca":"90"}"#);
-        assert_eq!(v.category, Category::Explicito);
-        assert!((v.confidence - 0.9).abs() < 1e-9);
-        assert_eq!(
-            parse_verdict(r#"{"categoria":"ÓDIO"}"#).category,
-            Category::Odio
-        );
-    }
-
-    #[test]
-    fn parse_lixo_e_indeterminado() {
-        for raw in ["", "nao sei", "{quebrado", "<think>so pensei", "[1,2]"] {
-            assert_eq!(
-                parse_verdict(raw).category,
-                Category::Indeterminado,
-                "{raw}"
-            );
+    fn finding(category: Category, confidence: f64, grave: bool) -> Finding {
+        Finding {
+            source: "Avatar do Discord",
+            key: "avatar:x".to_owned(),
+            verdict: verdict(category, confidence),
+            grave,
+            url: None,
+            seen: false,
         }
     }
 
     #[test]
-    fn parse_campos_faltando() {
-        let sem_categoria = parse_verdict(r#"{"motivo":"x","confianca":0.99}"#);
-        assert_eq!(sem_categoria.category, Category::Indeterminado);
-        let categoria_invalida = parse_verdict(r#"{"categoria":"talvez","confianca":0.99}"#);
-        assert_eq!(categoria_invalida.category, Category::Indeterminado);
-        let sem_confianca = parse_verdict(r#"{"categoria":"explicito"}"#);
-        assert_eq!(sem_confianca.category, Category::Explicito);
-        assert_eq!(sem_confianca.confidence, 0.0);
-        // Sem confianca, nunca age sozinho.
-        assert_eq!(decide(&sem_confianca, 0.85), Action::Alert);
+    fn resposta_do_servico() {
+        let v = parse_classification(r#"{"categoria":"explicito","confianca":0.93,"limiar":0.5}"#)
+            .unwrap();
+        assert_eq!(v.category, Category::Explicito);
+        assert!((v.confidence - 0.93).abs() < 1e-9);
+        assert!(v.reason.contains("50%"));
+        let v =
+            parse_classification(r#"{"categoria":"Ok","confianca":0.02,"limiar":0.5}"#).unwrap();
+        assert_eq!(v.category, Category::Ok);
+        let v = parse_classification(r#"{"categoria":"explícito","confianca":7}"#).unwrap();
+        assert_eq!(v.category, Category::Explicito);
+        assert_eq!(v.confidence, 1.0);
     }
 
     #[test]
-    fn decisao_por_categoria_e_confianca() {
+    fn resposta_ruim_e_erro() {
+        for raw in [
+            "",
+            "nao sei",
+            "{quebrado",
+            r#"{"categoria":"sugestivo","confianca":0.9}"#,
+            r#"{"categoria":"odio","confianca":0.9}"#,
+            r#"{"confianca":0.9}"#,
+            r#"{"categoria":"ok"}"#,
+        ] {
+            assert!(parse_classification(raw).is_err(), "{raw}");
+        }
+    }
+
+    #[test]
+    fn decisao_por_modo() {
         let min = 0.85;
-        assert_eq!(decide(&verdict(Category::Ok, 1.0), min), Action::Nothing);
+        let explicit = |c| verdict(Category::Explicito, c);
         assert_eq!(
-            decide(&verdict(Category::Sugestivo, 1.0), min),
+            decide(Mode::Agir, &verdict(Category::Ok, 1.0), true, min),
+            Action::Nothing
+        );
+        assert_eq!(
+            decide(Mode::Agir, &explicit(0.84), false, min),
             Action::Alert
         );
         assert_eq!(
-            decide(&verdict(Category::Explicito, 0.84), min),
-            Action::Alert
-        );
-        assert_eq!(
-            decide(&verdict(Category::Explicito, 0.85), min),
+            decide(Mode::Agir, &explicit(0.85), false, min),
             Action::Auto
         );
-        assert_eq!(decide(&verdict(Category::Odio, 0.5), min), Action::Alert);
-        assert_eq!(decide(&verdict(Category::Odio, 0.99), min), Action::Auto);
+        assert_eq!(decide(Mode::Agir, &explicit(1.0), true, min), Action::Auto);
+        assert_eq!(decide(Mode::Agir, &explicit(0.0), true, min), Action::Auto);
+        // Alertar so avisa, mesmo no texto grave e com confianca maxima.
         assert_eq!(
-            decide(&verdict(Category::Indeterminado, 1.0), min),
+            decide(Mode::Alertar, &explicit(1.0), false, min),
             Action::Alert
         );
+        assert_eq!(
+            decide(Mode::Alertar, &explicit(1.0), true, min),
+            Action::Alert
+        );
+    }
+
+    #[test]
+    fn observar_nunca_mexe_no_discord() {
+        for category in [Category::Ok, Category::Explicito] {
+            for confidence in [0.0, 0.5, 0.85, 1.0] {
+                for grave in [false, true] {
+                    let v = verdict(category, confidence);
+                    assert_eq!(decide(Mode::Observar, &v, grave, 0.85), Action::Nothing);
+                    let plan = plan(Mode::Observar, &[finding(category, confidence, grave)], 0.0);
+                    assert_eq!(
+                        plan,
+                        Plan {
+                            alert: false,
+                            auto: false
+                        }
+                    );
+                }
+            }
+        }
+        assert!(!gate_refuses(Mode::Observar, true));
+    }
+
+    #[test]
+    fn plano_por_modo() {
+        let items = [
+            finding(Category::Explicito, 0.9, false),
+            finding(Category::Explicito, 0.5, false),
+        ];
+        let p = plan(Mode::Alertar, &items, 0.85);
+        assert_eq!((p.alert, p.auto), (true, false));
+        let p = plan(Mode::Agir, &items, 0.85);
+        assert_eq!((p.alert, p.auto), (true, true));
+        let p = plan(Mode::Agir, &items[1..], 0.85);
+        assert_eq!((p.alert, p.auto), (true, false));
+        assert!(gate_refuses(Mode::Alertar, true));
+        assert!(gate_refuses(Mode::Agir, true));
+        assert!(!gate_refuses(Mode::Agir, false));
     }
 
     #[test]
@@ -1970,14 +1897,14 @@ mod tests {
     }
 
     #[test]
-    fn cache_de_falso_positivo_e_exemplos() {
+    fn cache_de_falso_positivo() {
         let mut st = Store::default();
         let explicit = Verdict {
             category: Category::Explicito,
-            reason: "nudez".to_owned(),
+            reason: "x".to_owned(),
             confidence: 0.9,
         };
-        st.put("avatar:x", &explicit);
+        st.put("avatar:x", &explicit, "https://cdn.discordapp.com/a.png");
         st.mark_alerted(&[("avatar:x".to_owned(), explicit.clone())]);
         st.add_alert(AlertRec {
             id: "id1".to_owned(),
@@ -1987,52 +1914,94 @@ mod tests {
             auto: true,
         });
         assert!(st.verdicts["avatar:x"].alerted);
+        assert_eq!(st.counts(), (0, 1));
         let rec = st.false_positive("id1").unwrap();
         assert!(rec.auto);
         assert_eq!(st.verdicts["avatar:x"].category, Category::Ok);
-        assert!(st.examples[0].false_positive);
+        assert_eq!(st.verdicts["avatar:x"].confidence, 0.9);
+        assert_eq!(st.counts(), (1, 0));
         assert!(st.false_positive("nao-existe").is_none());
     }
 
     #[test]
-    fn exemplos_tem_teto() {
+    fn top_do_cache_por_confianca() {
         let mut st = Store::default();
-        for i in 0..MAX_EXAMPLES + 5 {
-            st.add_example(Example {
-                category: Category::Sugestivo,
-                reason: i.to_string(),
-                false_positive: false,
-            });
+        for (i, c) in [0.2, 0.9, 0.5].into_iter().enumerate() {
+            st.put(
+                &format!("avatar:{i}"),
+                &verdict(Category::Explicito, c),
+                &format!("https://x/{i}"),
+            );
         }
-        assert_eq!(st.examples.len(), MAX_EXAMPLES);
-        assert_eq!(st.examples[0].reason, "5");
+        st.mark_alerted(&[("texto:1:a:b".to_owned(), verdict(Category::Explicito, 1.0))]);
+        let top = st.top(2);
+        assert_eq!(top.len(), 2);
+        assert_eq!(top[0].0, "avatar:1");
+        assert_eq!(top[1].0, "avatar:2");
     }
 
     #[test]
-    fn regras_adicionar_e_remover() {
-        let text = add_bullet(DEFAULT_RULES, "nada de gore");
-        let list = bullets(&text);
-        assert_eq!(*list.last().unwrap(), "nada de gore");
-        let n = list.len();
-        let (novo, tirada) = remove_bullet(&text, n).unwrap();
-        assert_eq!(tirada, "nada de gore");
-        assert_eq!(bullets(&novo).len(), n - 1);
-        assert!(remove_bullet(&text, n + 1).is_none());
-        assert!(remove_bullet(&text, 0).is_none());
-    }
-
-    #[test]
-    fn prompt_leva_regras_e_exemplos() {
-        let prompt = build_prompt(
-            "- uniforme é permitido",
-            &[Example {
-                category: Category::Sugestivo,
-                reason: "praia".to_owned(),
-                false_positive: true,
-            }],
+    fn url_pela_chave() {
+        assert_eq!(
+            url_for_key("avatar:a_1", 7, 42).unwrap(),
+            "https://cdn.discordapp.com/avatars/42/a_1.png?size=256"
         );
-        assert!(prompt.contains("uniforme é permitido"));
-        assert!(prompt.contains("era ok"));
-        assert!(prompt.contains("SOMENTE"));
+        assert!(
+            url_for_key("avatar-servidor:2", 7, 42)
+                .unwrap()
+                .contains("/guilds/7/users/42/avatars/2.png")
+        );
+        assert!(
+            url_for_key("banner:3", 7, 42)
+                .unwrap()
+                .contains("/banners/42/3.png")
+        );
+        assert_eq!(
+            url_for_key("roblox:https://t.rbxcdn.com/x", 7, 42).as_deref(),
+            Some("https://t.rbxcdn.com/x")
+        );
+        assert!(url_for_key("roblox:http://x", 7, 42).is_none());
+        assert!(url_for_key("texto:42:Apelido:abc", 7, 42).is_none());
+    }
+
+    #[test]
+    fn feedback_grava_com_permissao_restrita() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ccore-fb-{}", std::process::id()));
+        let dir_text = dir.to_str().unwrap();
+        let png = b"\x89PNG\r\n\x1a\nresto";
+        write_feedback(dir_text, "ok", "avatar:x", png).unwrap();
+        let path = feedback_path(dir_text, "ok", "avatar:x", "png");
+        assert_eq!(std::fs::read(&path).unwrap(), png);
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(path.parent().unwrap()), 0o700);
+        // Mudou de ideia: a copia do outro rotulo some.
+        write_feedback(dir_text, "explicito", "avatar:x", png).unwrap();
+        assert!(!path.exists());
+        assert!(feedback_path(dir_text, "explicito", "avatar:x", "png").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn extensao_pelos_bytes() {
+        assert_eq!(image_ext(b"\x89PNG1234"), "png");
+        assert_eq!(image_ext(&[0xFF, 0xD8, 0xFF]), "jpg");
+        assert_eq!(image_ext(b"GIF89a"), "gif");
+        assert_eq!(image_ext(b"RIFF\0\0\0\0WEBPVP8 "), "webp");
+        assert_eq!(image_ext(b"???"), "bin");
+    }
+
+    #[test]
+    fn motivos_da_dm_nos_dois_idiomas() {
+        let items = [
+            finding(Category::Explicito, 0.9, false),
+            finding(Category::Explicito, 1.0, true),
+        ];
+        assert_eq!(
+            reason_summary(&items, false),
+            "explicit profile image, serious offensive language in name, nickname or bio"
+        );
+        assert!(reason_summary(&items, true).starts_with("imagem de perfil explícita"));
     }
 }

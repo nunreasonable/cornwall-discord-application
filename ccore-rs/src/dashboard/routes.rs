@@ -676,13 +676,23 @@ pub async fn change_role(d: &Dashboard, req: &mut Req, add: bool) -> Reply {
 async fn punishment_dm(
     ctx: &serenity::Context,
     user: &serenity::User,
-    kind: &str,
+    pt_roles: &[u64],
+    kind: (&str, &str),
     reason: Option<&str>,
 ) {
-    let mut text = format!("Você recebeu a punição: {kind}.");
+    let (mut en, mut pt) = (
+        format!("You received a punishment: {}.", kind.0),
+        format!("Você recebeu a punição: {}.", kind.1),
+    );
     if let Some(reason) = reason.filter(|r| !r.trim().is_empty()) {
-        text.push_str(&format!(" Motivo: {reason}"));
+        en.push_str(&format!(" Reason: {reason}"));
+        pt.push_str(&format!(" Motivo: {reason}"));
     }
+    let text = dm::bilingual(
+        &en,
+        &pt,
+        dm::user_wants_portuguese(ctx, user.id, pt_roles).await,
+    );
     let _ = user
         .direct_message(ctx, serenity::CreateMessage::new().content(text))
         .await;
@@ -742,7 +752,14 @@ pub async fn timeout(d: &Dashboard, req: &mut Req) -> Reply {
         return failed(route, cause, fail);
     }
 
-    punishment_dm(ctx, &member.user, "Timeout", reason.as_deref()).await;
+    punishment_dm(
+        ctx,
+        &member.user,
+        &d.bot.config.dm_portuguese_role_ids,
+        ("Timeout", "Timeout"),
+        reason.as_deref(),
+    )
+    .await;
     d.record(
         &session,
         "TIMEOUT",
@@ -809,7 +826,14 @@ pub async fn remove_from_regiment(d: &Dashboard, req: &mut Req) -> Reply {
         }
     }
 
-    punishment_dm(ctx, &member.user, "Remoção do regimento", reason.as_deref()).await;
+    punishment_dm(
+        ctx,
+        &member.user,
+        &d.bot.config.dm_portuguese_role_ids,
+        ("Removal from the regiment", "Remoção do regimento"),
+        reason.as_deref(),
+    )
+    .await;
     d.record(
         &session,
         "REMOVE_FROM_REGIMENT",
@@ -1053,23 +1077,28 @@ pub async fn dm_start(d: &Dashboard, req: &mut Req) -> Reply {
     let (count, target) = (recipients.members.len(), recipients.name.clone());
 
     // Link no content, e nao no embed, para o Discord montar o preview.
-    let mut dm_message =
-        serenity::CreateMessage::new().embed(deployment_dm(&target, &code, &message));
-    if let Some(link) = d
+    let link = d
         .bot
         .config
         .default_game_link
-        .as_deref()
-        .filter(|l| !l.trim().is_empty())
-    {
-        dm_message = dm_message.content(link);
-    }
+        .clone()
+        .filter(|l| !l.trim().is_empty());
+    let name = target.clone();
+    let build = move |pt: bool| {
+        let mut dm_message =
+            serenity::CreateMessage::new().embed(deployment_dm(&name, &code, &message, pt));
+        if let Some(link) = &link {
+            dm_message = dm_message.content(link);
+        }
+        dm_message
+    };
 
     let job = match d.jobs.start(
         ctx.clone(),
         d.bot.dm_limiter.clone(),
         recipients,
-        dm_message,
+        d.bot.config.dm_portuguese_role_ids.clone(),
+        build,
     ) {
         Ok(job) => job,
         Err(cause) => return err(429, cause),

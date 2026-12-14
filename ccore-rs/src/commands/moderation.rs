@@ -8,18 +8,8 @@ use crate::{
 };
 
 /// Moderação de perfil (só quem está em moderation.adminUserIds).
-#[poise::command(slash_command, guild_only, subcommands("regra", "checar", "status"))]
+#[poise::command(slash_command, guild_only, subcommands("checar", "status"))]
 pub async fn moderacao(_ctx: Context<'_>) -> Result<(), Error> {
-    Ok(())
-}
-
-/// Regras que vão no prompt do modelo.
-#[poise::command(
-    slash_command,
-    guild_only,
-    subcommands("regra_adicionar", "regra_remover", "regra_lista")
-)]
-async fn regra(_ctx: Context<'_>) -> Result<(), Error> {
     Ok(())
 }
 
@@ -58,67 +48,6 @@ async fn admin(ctx: Context<'_>) -> Result<Option<&'static Arc<Moderation>>, Err
     Ok(Some(me))
 }
 
-/// Adiciona uma regra.
-#[poise::command(slash_command, guild_only, rename = "adicionar")]
-async fn regra_adicionar(
-    ctx: Context<'_>,
-    #[description = "A regra, em uma frase"] texto: String,
-) -> Result<(), Error> {
-    if admin(ctx).await?.is_none() {
-        return Ok(());
-    }
-    let embed = match moderation::rule_add(&texto) {
-        Ok(total) => embeds::success("Regra adicionada", format!("Agora são {total} regras.")),
-        Err(cause) => embeds::error("Não deu para salvar", cause),
-    };
-    send(ctx, embed).await
-}
-
-/// Remove uma regra pelo número da lista.
-#[poise::command(slash_command, guild_only, rename = "remover")]
-async fn regra_remover(
-    ctx: Context<'_>,
-    #[description = "Número da regra em /moderacao regra lista"] numero: u32,
-) -> Result<(), Error> {
-    if admin(ctx).await?.is_none() {
-        return Ok(());
-    }
-    let embed = match moderation::rule_remove(numero as usize) {
-        Ok(rule) => embeds::success(
-            "Regra removida",
-            embeds::truncate(&embeds::escape_markdown(&rule), 500),
-        ),
-        Err(cause) => embeds::error("Não deu para remover", cause),
-    };
-    send(ctx, embed).await
-}
-
-/// Lista as regras.
-#[poise::command(slash_command, guild_only, rename = "lista")]
-async fn regra_lista(ctx: Context<'_>) -> Result<(), Error> {
-    if admin(ctx).await?.is_none() {
-        return Ok(());
-    }
-    let rules = moderation::rules_list();
-    let text = if rules.is_empty() {
-        "Nenhuma regra.".to_owned()
-    } else {
-        rules
-            .iter()
-            .enumerate()
-            .map(|(i, r)| format!("{}. {}", i + 1, embeds::escape_markdown(r)))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    send(
-        ctx,
-        serenity::CreateEmbed::new()
-            .title("Regras de moderação")
-            .description(embeds::truncate(&text, 4000)),
-    )
-    .await
-}
-
 /// Checa o perfil de um membro agora (sem punir nem alertar).
 #[poise::command(slash_command, guild_only)]
 async fn checar(
@@ -148,7 +77,7 @@ async fn checar(
     send(ctx, me.report_embed(&subject, &report)).await
 }
 
-/// Estado do serviço de visão, do cache e da varredura.
+/// Modo, serviço de visão, cache e os itens de maior confiança.
 #[poise::command(slash_command, guild_only)]
 async fn status(ctx: Context<'_>) -> Result<(), Error> {
     let Some(me) = admin(ctx).await? else {
@@ -157,6 +86,10 @@ async fn status(ctx: Context<'_>) -> Result<(), Error> {
     let mut embed = serenity::CreateEmbed::new().title("Moderação: status");
     for (name, value) in me.status().await {
         embed = embed.field(name, value, true);
+    }
+    let top = me.top_lines();
+    if !top.is_empty() {
+        embed = embed.description(embeds::truncate(&top.join("\n"), 4000));
     }
     send(ctx, embed).await
 }

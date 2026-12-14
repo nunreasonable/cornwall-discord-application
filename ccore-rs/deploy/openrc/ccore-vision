@@ -1,29 +1,27 @@
 #!/sbin/openrc-run
-# Modelo de visao do ccore (llama.cpp, so CPU) para a moderacao de perfil.
-# Fica no runlevel default, sempre ligado: e leve. Preso nos E-cores (taskset)
-# e com nice 19 para nao brigar com o jogo. Configuracao em
-# /etc/conf.d/ccore-vision (modelo, binario, nucleos) e a chave em ${api_key_file}.
-description="ccore - modelo de visao (llama.cpp) da moderacao de perfil"
+# ccore - classificador de imagem da moderacao de perfil (deploy/vision/servir.py).
+# GPU ou CPU conforme ~/.config/ccore-vision/device; o comando `visao` troca
+# o arquivo e mata o processo, e o supervise-daemon sobe de novo no modo novo.
+
+description="ccore - classificador de imagem da moderacao de perfil"
 supervisor=supervise-daemon
 command_user="daeese:daeese"
-command="${taskset:-/usr/bin/taskset}"
+
+vision_home="${vision_home:-/home/daeese/.local/share/ccore-vision}"
 api_key_file="${api_key_file:-/home/daeese/.config/ccore-vision/api-key}"
-llama_server="${llama_server:-/home/daeese/.local/opt/llama.cpp/current/llama-server}"
-model="${model:-/home/daeese/.local/share/ccore-vision/Qwen3VL-2B-Instruct-Q4_K_M.gguf}"
-mmproj="${mmproj:-/home/daeese/.local/share/ccore-vision/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf}"
 cpus="${cpus:-12-15}"
-# Escuta so no loopback e exige a chave: sem --api-key-file qualquer processo
-# local usaria o modelo.
-command_args="-c ${cpus} ${llama_server} -m ${model} --mmproj ${mmproj}
-	--host 127.0.0.1 --port 9932
-	--api-key-file ${api_key_file}
-	-ngl 0 --threads 4 --ctx-size 4096"
+
+command="/usr/bin/taskset"
+command_args="-c ${cpus} ${vision_home}/venv/bin/python -s -E ${vision_home}/bin/servir.py
+	${vision_home}/atual ${api_key_file} 9932"
+directory="${vision_home}"
 nice=19
 output_log="/var/log/ccore-vision.log"
 error_log="/var/log/ccore-vision.log"
+respawn_delay=2
 respawn_max=0
 retry="SIGTERM/20/SIGKILL/5"
-supervise_daemon_args="--env LD_LIBRARY_PATH=${ld_library_path:-}"
+supervise_daemon_args="--env HOME=/home/daeese --env HF_HUB_OFFLINE=1"
 no_new_privs=yes
 umask=077
 capabilities="^"
@@ -43,7 +41,7 @@ start_pre() {
 		eerror "${api_key_file} precisa estar em 0600."
 		return 1
 	}
-	for f in "${llama_server}" "${model}" "${mmproj}"; do
+	for f in "${vision_home}/venv/bin/python" "${vision_home}/bin/servir.py" "${vision_home}/atual/config.json"; do
 		[ -e "$f" ] || {
 			eerror "Falta $f"
 			return 1

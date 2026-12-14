@@ -43,21 +43,28 @@ pub async fn dmreminder(
     };
 
     // Texto no content para links terem preview; o embed so leva o titulo
-    // para nao repetir o texto.
+    // para nao repetir o texto. O que a staff digitou vai sem mexer; so as
+    // partes fixas mudam de idioma.
     let body = message.unwrap_or_default();
-    let content = if body.trim().is_empty() {
-        "(nenhuma mensagem fornecida)".to_owned()
-    } else {
-        truncate(&body, 2000)
+    let name = recipients.name.clone();
+    let build = move |pt: bool| {
+        let content = if body.trim().is_empty() {
+            dm::bilingual("(no message provided)", "(nenhuma mensagem fornecida)", pt)
+        } else {
+            truncate(&body, 2000)
+        };
+        let title = dm::bilingual_inline(
+            &format!("Message for {name}"),
+            &format!("Mensagem para {name}"),
+            pt,
+        );
+        let embed = serenity::CreateEmbed::new()
+            .title(title)
+            .colour(serenity::Colour::BLURPLE)
+            .timestamp(serenity::Timestamp::now());
+        serenity::CreateMessage::new().content(content).embed(embed)
     };
-
-    let embed = serenity::CreateEmbed::new()
-        .title(format!("Mensagem para {}", recipients.name))
-        .colour(serenity::Colour::BLURPLE)
-        .timestamp(serenity::Timestamp::now());
-
-    let message = serenity::CreateMessage::new().content(content).embed(embed);
-    finish(ctx, &status, &recipients, &message).await
+    finish(ctx, &status, &recipients, build).await
 }
 
 /// Envia uma DM para um usuário ou para todos os membros de um cargo.
@@ -86,32 +93,50 @@ pub async fn dmdeployment(
         .filter(|link| !link.trim().is_empty())
         .unwrap_or(FALLBACK_GAME_LINK);
 
-    let embed = deployment_dm(
-        &recipients.name,
-        code.as_deref().unwrap_or_default(),
-        message.as_deref().unwrap_or_default(),
+    let (name, code, body) = (
+        recipients.name.clone(),
+        code.unwrap_or_default(),
+        message.unwrap_or_default(),
     );
-
-    let message = serenity::CreateMessage::new().content(link).embed(embed);
-    finish(ctx, &status, &recipients, &message).await
+    let link = link.to_owned();
+    let build = move |pt: bool| {
+        serenity::CreateMessage::new()
+            .content(&link)
+            .embed(deployment_dm(&name, &code, &body, pt))
+    };
+    finish(ctx, &status, &recipients, build).await
 }
 
 /// Embed da DM de deployment. Os campos sao cortados em 1024: texto maior faz
-/// o Discord recusar TODAS as DMs do envio.
-pub fn deployment_dm(target: &str, code: &str, body: &str) -> serenity::CreateEmbed {
-    let or = |text: &str, empty: &str| {
+/// o Discord recusar TODAS as DMs do envio. `pt` junta o portugues nas partes
+/// fixas (titulo, nomes dos campos e textos de "vazio"); o que a staff digitou
+/// fica como veio.
+pub fn deployment_dm(target: &str, code: &str, body: &str, pt: bool) -> serenity::CreateEmbed {
+    let or = |text: &str, en: &str, pt_text: &str| {
         if text.trim().is_empty() {
-            empty.to_owned()
+            truncate(&dm::bilingual(en, pt_text, pt), MAX_FIELD)
         } else {
             truncate(text, MAX_FIELD)
         }
     };
 
     serenity::CreateEmbed::new()
-        .title(format!("Mensagem para {target}"))
+        .title(dm::bilingual_inline(
+            &format!("Message for {target}"),
+            &format!("Mensagem para {target}"),
+            pt,
+        ))
         .colour(serenity::Colour::BLURPLE)
-        .field("Código", or(code, "(nenhum)"), true)
-        .field("Mensagem", or(body, "(nenhuma mensagem extra)"), false)
+        .field(
+            dm::bilingual_inline("Code", "Código", pt),
+            or(code, "(none)", "(nenhum)"),
+            true,
+        )
+        .field(
+            dm::bilingual_inline("Message", "Mensagem", pt),
+            or(body, "(no extra message)", "(nenhuma mensagem extra)"),
+            false,
+        )
 }
 
 /// Checa servidor e cargo e resolve quem recebe. None quando ja respondeu com
@@ -154,7 +179,7 @@ async fn finish(
     ctx: Context<'_>,
     status: &Status<'_>,
     recipients: &Recipients,
-    message: &serenity::CreateMessage,
+    build: impl Fn(bool) -> serenity::CreateMessage,
 ) -> Result<(), Error> {
     let Ok(_slot) = ACTIVE.try_acquire() else {
         return status
@@ -177,7 +202,8 @@ async fn finish(
         ctx.serenity_context(),
         &ctx.data().dm_limiter,
         &recipients.members,
-        message,
+        &ctx.data().config.dm_portuguese_role_ids,
+        build,
         &never,
         |s, f| {
             sent.store(s, Ordering::Relaxed);
@@ -258,5 +284,60 @@ impl<'a> Status<'a> {
             return Ok(());
         }
         reply::safe(self.ctx, embed).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fields(embed: serenity::CreateEmbed) -> serde_json::Value {
+        serde_json::to_value(embed).unwrap()
+    }
+
+    #[test]
+    fn deployment_em_ingles() {
+        let v = fields(deployment_dm("Squad", "", "", false));
+        assert_eq!(v["title"], "Message for Squad");
+        assert_eq!(v["fields"][0]["name"], "Code");
+        assert_eq!(v["fields"][0]["value"], "(none)");
+        assert_eq!(v["fields"][1]["name"], "Message");
+        assert_eq!(v["fields"][1]["value"], "(no extra message)");
+    }
+
+    #[test]
+    fn deployment_com_portugues() {
+        let v = fields(deployment_dm("Squad", "", "", true));
+        assert_eq!(v["title"], "Message for Squad / 🇧🇷 Mensagem para Squad");
+        assert_eq!(v["fields"][0]["name"], "Code / 🇧🇷 Código");
+        assert_eq!(v["fields"][0]["value"], "(none)\n\n🇧🇷 (nenhum)");
+        assert_eq!(
+            v["fields"][1]["value"],
+            "(no extra message)\n\n🇧🇷 (nenhuma mensagem extra)"
+        );
+    }
+
+    #[test]
+    fn texto_da_staff_passa_sem_mexer() {
+        for pt in [false, true] {
+            let v = fields(deployment_dm("x", "ABC-123", "entrem agora", pt));
+            assert_eq!(v["fields"][0]["value"], "ABC-123");
+            assert_eq!(v["fields"][1]["value"], "entrem agora");
+        }
+    }
+
+    #[test]
+    fn campos_continuam_no_teto_com_portugues() {
+        let long = "x".repeat(5000);
+        for pt in [false, true] {
+            let v = fields(deployment_dm("x", &long, &long, pt));
+            for i in 0..2 {
+                let value = v["fields"][i]["value"].as_str().unwrap();
+                assert!(value.chars().count() <= MAX_FIELD);
+            }
+        }
+        // Texto vazio com portugues tambem cabe.
+        let v = fields(deployment_dm("x", "", "", true));
+        assert!(v["fields"][1]["value"].as_str().unwrap().chars().count() <= MAX_FIELD);
     }
 }

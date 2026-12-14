@@ -1,8 +1,6 @@
-# /etc/conf.d/ccore-vision - ajuste ao seu llama.cpp.
-llama_server="/home/daeese/.local/opt/llama.cpp/current/llama-server"
-ld_library_path="/home/daeese/.local/opt/llama.cpp/current"
-model="/home/daeese/.local/share/ccore-vision/Qwen3VL-2B-Instruct-Q4_K_M.gguf"
-mmproj="/home/daeese/.local/share/ccore-vision/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
+# /etc/conf.d/ccore-vision
+# Pasta com venv/, bin/ (servir.py, comum.py) e atual -> modelo em uso.
+vision_home="/home/daeese/.local/share/ccore-vision"
 api_key_file="/home/daeese/.config/ccore-vision/api-key"
 # Nucleos (os E-cores; os P-cores ficam pro jogo).
 cpus="12-15"

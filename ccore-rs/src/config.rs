@@ -51,6 +51,9 @@ pub struct Config {
     pub llm: Option<LlmConfig>,
     /// Moderacao de perfil em background. Sem a secao, nada roda.
     pub moderation: Option<ModerationConfig>,
+    /// Quem tem algum desses cargos recebe as DMs do bot tambem em portugues.
+    #[serde(default)]
+    pub dm_portuguese_role_ids: Vec<u64>,
 }
 
 /// Debug sem segredo: um `{config:?}` perdido num log nao pode vazar o token.
@@ -149,23 +152,49 @@ pub fn resolve_api_key(key: Option<&str>, file: Option<&str>) -> Option<String> 
         .filter(|k| !k.is_empty())
 }
 
-/// Moderacao de perfil: texto sem IA e imagens por um modelo de visao local.
+/// O que a moderacao pode fazer no Discord.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// So grava o veredito e escreve no log. Nada vai ao Discord.
+    #[default]
+    Observar,
+    /// Avisa a staff (com botoes), mas nunca age sozinha.
+    Alertar,
+    /// Avisa e age sozinha (timeout, DM, apelido).
+    Agir,
+}
+
+impl Mode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Observar => "observar",
+            Self::Alertar => "alertar",
+            Self::Agir => "agir",
+        }
+    }
+}
+
+/// Moderacao de perfil: texto sem IA e imagens por um classificador local.
 #[derive(Clone, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ModerationConfig {
     pub enabled: bool,
-    /// llama-server de visao (ccore-vision).
+    /// Servico classificador de imagens (ccore-vision).
     pub endpoint: String,
-    /// A mesma do --api-key-file do llama-server. Vazia: sem cabecalho.
+    /// A chave Bearer do servico. Vazia: sem cabecalho.
     pub api_key: Option<String>,
     /// Alternativa ao apiKey: o proprio arquivo do --api-key-file.
     pub api_key_file: Option<String>,
+    pub mode: Mode,
+    /// Pasta onde o "Falso positivo" e o "Confirmar" guardam a imagem (ok/ e explicito/).
+    pub feedback_dir: String,
     /// Canal que recebe os alertas. 0: sem alertas (so a acao automatica).
     pub alert_channel_id: u64,
     /// Unica porta de entrada do /moderacao e dos botoes. Vazia: ninguem.
     pub admin_user_ids: Vec<u64>,
     pub auto_timeout_hours: u64,
-    /// Confianca minima para agir sem a staff (explicito ou odio).
+    /// Confianca minima para agir sem a staff (so no modo agir).
     pub auto_min_confidence: f64,
     /// De quantas em quantas horas varre os membros. 0 desliga.
     pub sweep_hours: u64,
@@ -180,6 +209,8 @@ impl Default for ModerationConfig {
             endpoint: "http://127.0.0.1:9932".to_owned(),
             api_key: None,
             api_key_file: None,
+            mode: Mode::Observar,
+            feedback_dir: "/home/daeese/.local/share/ccore-vision/dados/feedback".to_owned(),
             alert_channel_id: 0,
             admin_user_ids: Vec::new(),
             auto_timeout_hours: 24,
@@ -429,7 +460,17 @@ mod tests {
             serde_json::from_str(r#"{ "enabled": true, "apiKey": "chave-real" }"#).unwrap();
         assert!(config.enabled);
         assert_eq!(config.auto_timeout_hours, 24);
+        assert_eq!(config.mode, Mode::Observar);
         assert!(!format!("{config:?}").contains("chave-real"));
+    }
+
+    #[test]
+    fn modo_da_moderacao_e_cargos_de_dm() {
+        let config: ModerationConfig = serde_json::from_str(r#"{ "mode": "agir" }"#).unwrap();
+        assert_eq!(config.mode, Mode::Agir);
+        assert!(serde_json::from_str::<ModerationConfig>(r#"{ "mode": "x" }"#).is_err());
+        let config = Config::parse(r#"{ "token": "a", "dmPortugueseRoleIds": [5] }"#).unwrap();
+        assert_eq!(config.dm_portuguese_role_ids, [5]);
     }
 
     #[test]
