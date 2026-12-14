@@ -7,7 +7,7 @@ use crate::{
     moderation::{self, Moderation, Subject, Trigger},
 };
 
-/// Moderação de perfil (só quem está em moderation.adminUserIds).
+/// Profile moderation (only users in moderation.adminUserIds).
 #[poise::command(slash_command, guild_only, subcommands("checar", "status"))]
 pub async fn moderacao(_ctx: Context<'_>) -> Result<(), Error> {
     Ok(())
@@ -27,8 +27,8 @@ async fn admin(ctx: Context<'_>) -> Result<Option<&'static Arc<Moderation>>, Err
         send(
             ctx,
             embeds::error(
-                "Moderação desligada",
-                "A seção `moderation` não está ligada no config.jsonc.",
+                "Moderation off",
+                "The `moderation` section is not enabled in config.jsonc.",
             ),
         )
         .await?;
@@ -38,8 +38,8 @@ async fn admin(ctx: Context<'_>) -> Result<Option<&'static Arc<Moderation>>, Err
         send(
             ctx,
             embeds::error(
-                "Permissão negada",
-                "Você não está na lista de admins da moderação.",
+                "Permission denied",
+                "You are not on the moderation admin list.",
             ),
         )
         .await?;
@@ -48,12 +48,12 @@ async fn admin(ctx: Context<'_>) -> Result<Option<&'static Arc<Moderation>>, Err
     Ok(Some(me))
 }
 
-/// Checa o perfil de um membro agora (sem punir nem alertar).
+/// Check a member profile now (no punishment, no alert).
 #[poise::command(slash_command, guild_only)]
 async fn checar(
     ctx: Context<'_>,
-    #[description = "Membro"] membro: serenity::Member,
-    #[description = "Username do ROBLOX, para checar bio e avatar 3D"] roblox: Option<String>,
+    #[description = "Member"] membro: serenity::Member,
+    #[description = "ROBLOX username, to check bio and 3D avatar"] roblox: Option<String>,
 ) -> Result<(), Error> {
     let Some(me) = admin(ctx).await? else {
         return Ok(());
@@ -62,7 +62,7 @@ async fn checar(
     if let Some(name) = roblox.filter(|n| !n.trim().is_empty()) {
         match enlistment::roblox_lookup(&ctx.data().http, &name).await {
             Ok((id, _)) => subject.roblox = me.fetch_roblox(id).await,
-            Err(cause) => return send(ctx, embeds::error("Conta não encontrada", cause)).await,
+            Err(cause) => return send(ctx, embeds::error("Account not found", cause)).await,
         }
     }
     let report = me
@@ -77,13 +77,13 @@ async fn checar(
     send(ctx, me.report_embed(&subject, &report)).await
 }
 
-/// Modo, serviço de visão, cache e os itens de maior confiança.
+/// Mode, vision service, cache and the highest-confidence items.
 #[poise::command(slash_command, guild_only)]
 async fn status(ctx: Context<'_>) -> Result<(), Error> {
     let Some(me) = admin(ctx).await? else {
         return Ok(());
     };
-    let mut embed = serenity::CreateEmbed::new().title("Moderação: status");
+    let mut embed = serenity::CreateEmbed::new().title("Moderation: status");
     for (name, value) in me.status().await {
         embed = embed.field(name, value, true);
     }
