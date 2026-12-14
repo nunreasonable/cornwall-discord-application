@@ -5,6 +5,12 @@
 //! veredito fica em cache por hash da imagem em data/moderation-v2.json. Sem o
 //! servico no ar, so o texto roda.
 //!
+//! Segunda passada: depois de um `ok`, POST /analisar (Qwen) le o texto da
+//! imagem e aponta simbolo de odio. Texto grave vira proposta de punicao;
+//! simbolo so vira aviso. Com o servico em CPU (503) a passada fica pendente
+//! no cache e volta na varredura, no proximo evento ou quando o servico
+//! volta para a GPU.
+//!
 //! O modo (observar, alertar) manda no que vai ao Discord; ver `split`. O bot
 //! nunca pune sozinho: punicao so sai de uma proposta aprovada por um admin.
 
@@ -12,7 +18,7 @@ use std::{
     collections::{BTreeMap, HashSet},
     sync::{
         Arc, Mutex, MutexGuard, OnceLock,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -46,6 +52,12 @@ const GATE_LIMIT: Duration = Duration::from_secs(120);
 const SWEEP_PAUSE: Duration = Duration::from_millis(300);
 /// Quantos itens o /moderacao status lista.
 const TOP_CACHED: usize = 10;
+/// Depois de um 503 (servico em CPU) a segunda passada espera um pouco.
+const CPU_BACKOFF: Duration = Duration::from_secs(120);
+/// Quantas passadas pendentes o recuperador faz de uma vez.
+const CATCH_UP_MAX: usize = 500;
+/// Tamanho maximo do texto de imagem no embed.
+const SPOILER_MAX: usize = 300;
 
 // ------------------------------------------------------------------
 // Veredito
@@ -98,12 +110,21 @@ pub fn decide(mode: Mode, verdict: &Verdict, grave: bool, min: f64) -> Action {
     }
 }
 
+/// Como `decide`, mas simbolo de odio na imagem nunca passa de aviso.
+pub fn decide_finding(mode: Mode, f: &Finding, min: f64) -> Action {
+    match (&f.second, mode) {
+        (Some(Second::Symbol(_)), Mode::Observar) => Action::Nothing,
+        (Some(Second::Symbol(_)), Mode::Alertar) => Action::Alert,
+        _ => decide(mode, &f.verdict, f.grave, min),
+    }
+}
+
 /// Divide os achados novos em (propostas de punicao, avisos simples).
 pub fn split(mode: Mode, fresh: &[Finding], min: f64) -> (Vec<Finding>, Vec<Finding>) {
     let mut proposals = Vec::new();
     let mut alerts = Vec::new();
     for f in fresh {
-        match decide(mode, &f.verdict, f.grave, min) {
+        match decide_finding(mode, f, min) {
             Action::Nothing => {}
             Action::Alert => alerts.push(f.clone()),
             Action::Proposal => proposals.push(f.clone()),
@@ -115,6 +136,46 @@ pub fn split(mode: Mode, fresh: &[Finding], min: f64) -> (Vec<Finding>, Vec<Find
 /// O alistamento so recusa fora do modo observar.
 pub fn gate_refuses(mode: Mode, has_findings: bool) -> bool {
     has_findings && mode != Mode::Observar
+}
+
+/// A resposta do /analisar.
+#[derive(Deserialize)]
+struct Analysis {
+    #[serde(default)]
+    texto: String,
+    #[serde(default)]
+    simbolo: bool,
+    #[serde(default)]
+    qual: String,
+}
+
+/// O que o servico respondeu na segunda passada.
+#[derive(Debug, PartialEq)]
+enum SecondReply {
+    Done(SecondPass),
+    /// 503: o servico esta em CPU; tentar mais tarde, sem cache.
+    Busy,
+    /// 404: o servico nao tem a segunda passada; tratar como desligada.
+    Absent,
+}
+
+/// Le o status e o corpo do /analisar. Qualquer outro status e erro.
+fn parse_second(status: u16, raw: &str, extra: &[String]) -> Result<SecondReply, String> {
+    match status {
+        200 => {
+            let a: Analysis = serde_json::from_str(raw)
+                .map_err(|e| format!("resposta do servico invalida: {e}"))?;
+            Ok(SecondReply::Done(SecondPass::from_analysis(a, extra)))
+        }
+        503 => Ok(SecondReply::Busy),
+        404 => Ok(SecondReply::Absent),
+        other => Err(format!("segunda passada devolveu status {other}")),
+    }
+}
+
+/// O servico saiu do modo CPU (hora de recuperar as passadas pendentes).
+fn device_left_cpu(before: &str, now: &str) -> bool {
+    before == "cpu" && !now.is_empty() && now != "cpu"
 }
 
 #[derive(Deserialize)]
@@ -315,6 +376,46 @@ pub fn is_admin(list: &[u64], user_id: u64) -> bool {
 // Arquivo de estado
 // ------------------------------------------------------------------
 
+/// Resultado da segunda passada de uma imagem, guardado no cache para nao repetir.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct SecondPass {
+    /// O texto lido, so quando bateu no filtro grave (senao fica vazio).
+    text: String,
+    text_hit: bool,
+    symbol: bool,
+    /// Nome do simbolo.
+    which: String,
+    /// A staff ja foi avisada do texto / do simbolo.
+    text_seen: bool,
+    symbol_seen: bool,
+    /// Falso positivo no texto: nao volta a pedir nada.
+    text_cleared: bool,
+    /// Decisao da staff sobre o simbolo: Some(true) confirmou, Some(false) falso positivo.
+    symbol_review: Option<bool>,
+}
+
+impl SecondPass {
+    fn from_analysis(a: Analysis, extra: &[String]) -> Self {
+        let text_hit = grave_hit(&a.texto, extra);
+        Self {
+            text: if text_hit {
+                truncate(&a.texto, 1000)
+            } else {
+                String::new()
+            },
+            text_hit,
+            symbol: a.simbolo,
+            which: if a.simbolo {
+                truncate(a.qual.trim(), 100)
+            } else {
+                String::new()
+            },
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Entry {
@@ -327,6 +428,9 @@ struct Entry {
     /// Onde a imagem esta, para o /moderacao status.
     #[serde(default)]
     url: Option<String>,
+    /// Segunda passada (Qwen); None ate o servico responder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    segunda: Option<SecondPass>,
 }
 
 impl Entry {
@@ -338,6 +442,7 @@ impl Entry {
             alerted: false,
             at: Utc::now(),
             url: url.map(str::to_owned),
+            segunda: None,
         }
     }
 
@@ -370,6 +475,10 @@ struct AlertRec {
     image: bool,
     /// O apelido tem o termo grave: a punicao zera o apelido.
     nick_grave: bool,
+    /// Aviso de simbolo de odio na imagem (so aviso, nunca proposta).
+    symbol: bool,
+    /// Texto grave lido numa imagem (para a DM).
+    image_text: bool,
 }
 
 enum Claim {
@@ -457,9 +566,76 @@ impl Store {
             if let Some(entry) = self.verdicts.get_mut(key) {
                 entry.category = Category::Ok;
                 entry.alerted = true;
+                if let Some(seg) = entry.segunda.as_mut() {
+                    if rec.symbol {
+                        seg.symbol_review = Some(false);
+                    }
+                    if rec.image_text {
+                        seg.text_cleared = true;
+                    }
+                }
             }
         }
         Some(rec)
+    }
+
+    /// Confirmar: o aviso segue valendo; num aviso de simbolo guarda a decisao.
+    fn confirm(&mut self, id: &str) -> Option<AlertRec> {
+        let rec = self.alert(id)?;
+        if rec.symbol {
+            for key in &rec.keys {
+                if let Some(seg) = self.verdicts.get_mut(key).and_then(|e| e.segunda.as_mut()) {
+                    seg.symbol_review = Some(true);
+                }
+            }
+        }
+        Some(rec)
+    }
+
+    /// Guarda a segunda passada, uma vez so por imagem.
+    fn set_second(&mut self, key: &str, seg: &SecondPass) {
+        if let Some(entry) = self.verdicts.get_mut(key)
+            && entry.segunda.is_none()
+        {
+            entry.segunda = Some(seg.clone());
+        }
+    }
+
+    /// A staff foi avisada do achado da segunda passada: nao repete.
+    fn mark_second(&mut self, key: &str, kind: &Second) {
+        if let Some(seg) = self.verdicts.get_mut(key).and_then(|e| e.segunda.as_mut()) {
+            match kind {
+                Second::Text(_) => seg.text_seen = true,
+                Second::Symbol(_) => seg.symbol_seen = true,
+            }
+        }
+    }
+
+    /// (chave, URL) dos `ok` ainda sem segunda passada.
+    fn pending_second(&self, n: usize) -> Vec<(String, String)> {
+        self.verdicts
+            .iter()
+            .filter(|(_, e)| e.category == Category::Ok && e.segunda.is_none())
+            .filter_map(|(k, e)| Some((k.clone(), e.url.clone()?)))
+            .take(n)
+            .collect()
+    }
+
+    /// (feitas, pendentes, simbolos, textos graves).
+    fn second_counts(&self) -> (usize, usize, usize, usize) {
+        let mut counts = (0, 0, 0, 0);
+        for e in self.verdicts.values() {
+            match &e.segunda {
+                Some(seg) => {
+                    counts.0 += 1;
+                    counts.2 += usize::from(seg.symbol);
+                    counts.3 += usize::from(seg.text_hit);
+                }
+                None if e.category == Category::Ok && e.url.is_some() => counts.1 += 1,
+                None => {}
+            }
+        }
+        counts
     }
 
     /// (ok, explicitos) entre os veredictos guardados.
@@ -695,6 +871,24 @@ pub struct Finding {
     pub url: Option<String>,
     /// A staff ja foi avisada deste achado.
     pub seen: bool,
+    /// Veio da segunda passada (texto ou simbolo na imagem).
+    pub second: Option<Second>,
+}
+
+/// O que a segunda passada achou, com o dado para o embed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Second {
+    /// Texto grave lido na imagem.
+    Text(String),
+    /// Possivel simbolo de odio, com o nome.
+    Symbol(String),
+}
+
+impl Finding {
+    /// Simbolo so avisa; o resto pode recusar o alistamento.
+    pub fn blocks(&self) -> bool {
+        !matches!(self.second, Some(Second::Symbol(_)))
+    }
 }
 
 #[derive(Default)]
@@ -731,6 +925,16 @@ pub struct Moderation {
     health: Mutex<Option<(Instant, bool)>>,
     busy: Mutex<HashSet<u64>>,
     last_sweep: Mutex<Option<DateTime<Utc>>>,
+    /// Ultimo `device` que o /health informou ("cpu", "gpu"...).
+    device: Mutex<String>,
+    /// O /health diz que o Qwen esta carregado (true ate dizerem o contrario).
+    second_ready: AtomicBool,
+    /// O /analisar deu 404: segunda passada desligada.
+    second_off: AtomicBool,
+    /// O /analisar deu 503 ha pouco: nao insiste ate esse instante.
+    second_busy: Mutex<Option<Instant>>,
+    /// Ja tem um recuperador de passadas pendentes rodando.
+    catching: AtomicBool,
 }
 
 static INSTANCE: OnceLock<Arc<Moderation>> = OnceLock::new();
@@ -775,15 +979,22 @@ pub fn init(
         health: Mutex::new(None),
         busy: Mutex::new(HashSet::new()),
         last_sweep: Mutex::new(None),
+        device: Mutex::new(String::new()),
+        second_ready: AtomicBool::new(true),
+        second_off: AtomicBool::new(false),
+        second_busy: Mutex::new(None),
+        catching: AtomicBool::new(false),
     });
     let _ = INSTANCE.set(me);
     INSTANCE.get()
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct Health {
     #[serde(default)]
     device: String,
+    #[serde(default)]
+    qwen: Option<bool>,
 }
 
 fn lock_mutex<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -817,14 +1028,26 @@ impl Moderation {
             .ok()
             .filter(|r| r.status().is_success());
         let up = response.is_some();
-        let device = match response {
-            Some(r) => r
-                .json::<Health>()
-                .await
-                .map(|h| h.device)
-                .unwrap_or_default(),
-            None => String::new(),
+        let health = match response {
+            Some(r) => r.json::<Health>().await.unwrap_or_default(),
+            None => Health::default(),
         };
+        let device = health.device.clone();
+        if up {
+            self.second_ready
+                .store(health.qwen.unwrap_or(true), Ordering::SeqCst);
+            if health.qwen == Some(true) {
+                self.second_off.store(false, Ordering::SeqCst);
+            }
+            let before = std::mem::replace(&mut *lock_mutex(&self.device), device.clone());
+            if device_left_cpu(&before, &device)
+                && let Some(me) = get()
+            {
+                info!("moderacao: servico saiu do modo CPU; recuperando segundas passadas");
+                *lock_mutex(&self.second_busy) = None;
+                tokio::spawn(Arc::clone(me).catch_up());
+            }
+        }
         let before = lock_mutex(&self.health)
             .replace((Instant::now(), up))
             .map(|(_, up)| up);
@@ -871,15 +1094,119 @@ impl Moderation {
         Ok(body)
     }
 
-    async fn classify(&self, url: &str) -> Result<Verdict, String> {
-        let png = self.download(url).await?;
+    /// Entra na fila do servico (uma chamada por vez, para o modelo e o Qwen).
+    async fn permit(&self) -> Result<tokio::sync::SemaphorePermit<'_>, String> {
         if self.waiting.fetch_add(1, Ordering::SeqCst) >= MAX_QUEUE {
             self.waiting.fetch_sub(1, Ordering::SeqCst);
             return Err("fila do servico cheia".to_owned());
         }
         let permit = self.gate.acquire().await;
         self.waiting.fetch_sub(1, Ordering::SeqCst);
-        let _permit = permit.map_err(|e| e.to_string())?;
+        permit.map_err(|e| e.to_string())
+    }
+
+    /// Segunda passada de uma imagem. Ok(None): ficou pendente (servico em
+    /// CPU, sem Qwen ou desligada); nada vai para o cache.
+    async fn second_pass(&self, url: &str) -> Result<Option<SecondPass>, String> {
+        if self.second_off.load(Ordering::SeqCst) || !self.second_ready.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        if lock_mutex(&self.second_busy).is_some_and(|until| Instant::now() < until) {
+            return Ok(None);
+        }
+        let png = self.download(url).await?;
+        let _permit = self.permit().await?;
+        let body = json!({
+            "imagem": base64::engine::general_purpose::STANDARD.encode(&png),
+        });
+        let base = self.cfg.endpoint.trim_end_matches('/');
+        let response = self
+            .model
+            .post(format!("{base}/analisar"))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| e.without_url().to_string())?;
+        let status = response.status().as_u16();
+        let text = response
+            .text()
+            .await
+            .map_err(|e| e.without_url().to_string())?;
+        match parse_second(status, &text, &self.cfg.grave_terms)? {
+            SecondReply::Done(seg) => Ok(Some(seg)),
+            SecondReply::Busy => {
+                debug!("moderacao: servico em CPU; segunda passada fica pendente");
+                *lock_mutex(&self.second_busy) = Some(Instant::now() + CPU_BACKOFF);
+                Ok(None)
+            }
+            SecondReply::Absent => {
+                if !self.second_off.swap(true, Ordering::SeqCst) {
+                    info!("moderacao: servico sem segunda passada (404); desligada");
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    /// Faz (ou le do cache) a segunda passada de uma imagem `ok` e devolve os achados.
+    async fn second_findings(&self, source: &'static str, key: &str, url: &str) -> Vec<Finding> {
+        let cached = read_only(|st| st.verdicts.get(key).and_then(|e| e.segunda.clone()));
+        let seg = match cached {
+            Some(seg) => seg,
+            None => match self.second_pass(url).await {
+                Ok(Some(seg)) => {
+                    info!(
+                        "moderacao: segunda passada de {key}: texto grave {}, simbolo {}",
+                        seg.text_hit,
+                        if seg.symbol {
+                            seg.which.as_str()
+                        } else {
+                            "nao"
+                        }
+                    );
+                    with_store(|st| st.set_second(key, &seg));
+                    seg
+                }
+                Ok(None) => return Vec::new(),
+                Err(cause) if cause.contains("404") => return Vec::new(),
+                Err(cause) => {
+                    warn!("moderacao: segunda passada de {key} falhou: {cause}");
+                    return Vec::new();
+                }
+            },
+        };
+        second_to_findings(source, key, url, &seg)
+    }
+
+    /// Preenche so o cache das passadas pendentes; os avisos saem na proxima
+    /// varredura ou evento (o cache nao guarda de quem e a imagem).
+    async fn catch_up(self: Arc<Self>) {
+        if self.catching.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let pending = read_only(|st| st.pending_second(CATCH_UP_MAX));
+        let mut done = 0;
+        for (key, url) in &pending {
+            match self.second_pass(url).await {
+                Ok(Some(seg)) => {
+                    with_store(|st| st.set_second(key, &seg));
+                    done += 1;
+                }
+                Ok(None) => break,
+                Err(cause) => debug!("moderacao: recuperar {key}: {cause}"),
+            }
+            tokio::time::sleep(SWEEP_PAUSE).await;
+        }
+        self.catching.store(false, Ordering::SeqCst);
+        info!(
+            "moderacao: {done} de {} segundas passadas pendentes recuperadas",
+            pending.len()
+        );
+    }
+
+    async fn classify(&self, url: &str) -> Result<Verdict, String> {
+        let png = self.download(url).await?;
+        let _permit = self.permit().await?;
 
         let body = json!({
             "imagem": base64::engine::general_purpose::STANDARD.encode(&png),
@@ -978,6 +1305,7 @@ impl Moderation {
                 grave: true,
                 url: None,
                 seen: cached.is_some_and(|e| e.alerted),
+                second: None,
             });
         }
 
@@ -1016,6 +1344,8 @@ impl Moderation {
                 },
             };
             if verdict.category == Category::Ok {
+                let found = self.second_findings(source, &key, &url).await;
+                report.findings.extend(found);
                 continue;
             }
             report.findings.push(Finding {
@@ -1025,6 +1355,7 @@ impl Moderation {
                 grave: false,
                 url: Some(url),
                 seen,
+                second: None,
             });
         }
         report
@@ -1089,8 +1420,15 @@ impl Moderation {
         if !proposals.is_empty() {
             self.alert(ctx, s, trigger, &proposals, true).await;
         }
+        // Simbolo vai num aviso so dele: os botoes guardam o feedback do simbolo.
+        let (symbols, alerts): (Vec<Finding>, Vec<Finding>) = alerts
+            .into_iter()
+            .partition(|f| matches!(f.second, Some(Second::Symbol(_))));
         if !alerts.is_empty() {
             self.alert(ctx, s, trigger, &alerts, false).await;
+        }
+        if !symbols.is_empty() {
+            self.alert(ctx, s, trigger, &symbols, false).await;
         }
     }
 
@@ -1192,9 +1530,10 @@ impl Moderation {
         // Marca antes de enviar: canal quebrado nao pode repetir a cada evento.
         let items: Vec<(String, Verdict)> = fresh
             .iter()
+            .filter(|f| f.second.is_none())
             .map(|f| (f.key.clone(), f.verdict.clone()))
             .collect();
-        let keys: Vec<String> = items.iter().map(|(k, _)| k.clone()).collect();
+        let keys: Vec<String> = fresh.iter().map(|f| f.key.clone()).collect();
         let id = format!(
             "{:016x}",
             fnv(&format!(
@@ -1206,15 +1545,26 @@ impl Moderation {
         );
         with_store(|st| {
             st.mark_alerted(&items);
+            for f in fresh {
+                if let Some(kind) = &f.second {
+                    st.mark_second(&f.key, kind);
+                }
+            }
             st.add_alert(AlertRec {
                 id: id.clone(),
                 guild_id: s.guild_id.get(),
                 user_id: s.user_id.get(),
                 keys,
                 proposal,
-                grave: fresh.iter().any(|f| f.grave),
-                image: fresh.iter().any(|f| !f.grave),
+                grave: fresh.iter().any(|f| f.grave && f.second.is_none()),
+                image: fresh.iter().any(|f| !f.grave && f.second.is_none()),
                 nick_grave: nick_grave(fresh),
+                symbol: fresh
+                    .iter()
+                    .any(|f| matches!(f.second, Some(Second::Symbol(_)))),
+                image_text: fresh
+                    .iter()
+                    .any(|f| matches!(f.second, Some(Second::Text(_)))),
                 ..AlertRec::default()
             });
         });
@@ -1246,16 +1596,7 @@ impl Moderation {
                 serenity::Colour::ORANGE
             });
         for f in fresh.iter().take(8) {
-            let mut value = format!(
-                "{} ({:.2}%): {}",
-                f.verdict.category.label(),
-                f.verdict.confidence * 100.0,
-                escape_markdown(&truncate(&f.verdict.reason, 200))
-            );
-            if let Some(url) = &f.url {
-                value.push_str(&format!("\n||{url}||"));
-            }
-            embed = embed.field(f.source, truncate(&value, 1000), false);
+            embed = embed.field(f.source, finding_value(f), false);
         }
         if proposal {
             let mut lines = vec![format!(
@@ -1326,22 +1667,14 @@ impl Moderation {
             return embed.field("Result", "Nothing wrong.", false);
         }
         for f in report.findings.iter().take(8) {
-            let mut value = format!(
-                "{} ({:.2}%): {}",
-                f.verdict.category.label(),
-                f.verdict.confidence * 100.0,
-                escape_markdown(&truncate(&f.verdict.reason, 200))
-            );
-            if let Some(url) = &f.url {
-                value.push_str(&format!("\n||{url}||"));
-            }
-            embed = embed.field(f.source, truncate(&value, 1000), false);
+            embed = embed.field(f.source, finding_value(f), false);
         }
         embed
     }
 
     pub async fn status(&self) -> Vec<(&'static str, String)> {
         let (ok, explicit) = read_only(Store::counts);
+        let (done, pending, symbols, texts) = read_only(Store::second_counts);
         let last = lock_mutex(&self.last_sweep).map_or_else(
             || "not run yet".to_owned(),
             |t| format!("<t:{}:R>", t.timestamp()),
@@ -1362,6 +1695,10 @@ impl Moderation {
             ("Cached verdicts", (ok + explicit).to_string()),
             ("Ok", ok.to_string()),
             ("Explicit", explicit.to_string()),
+            ("Second pass done", done.to_string()),
+            ("Second pass pending", pending.to_string()),
+            ("Symbol hits", symbols.to_string()),
+            ("Image text hits", texts.to_string()),
             (
                 "Service queue",
                 self.waiting.load(Ordering::SeqCst).to_string(),
@@ -1451,9 +1788,95 @@ impl Moderation {
     }
 }
 
+/// Os achados de uma segunda passada: texto grave (proposta) e simbolo (so aviso).
+fn second_to_findings(
+    source: &'static str,
+    key: &str,
+    url: &str,
+    seg: &SecondPass,
+) -> Vec<Finding> {
+    let mut out = Vec::new();
+    if seg.text_hit && !seg.text_cleared {
+        out.push(Finding {
+            source,
+            key: key.to_owned(),
+            verdict: Verdict {
+                category: Category::Explicito,
+                reason: "serious offensive language in image text".to_owned(),
+                confidence: 1.0,
+            },
+            grave: true,
+            url: Some(url.to_owned()),
+            seen: seg.text_seen,
+            second: Some(Second::Text(seg.text.clone())),
+        });
+    }
+    if seg.symbol && seg.symbol_review != Some(false) {
+        out.push(Finding {
+            source,
+            key: key.to_owned(),
+            verdict: Verdict {
+                category: Category::Explicito,
+                reason: "possible hate symbol".to_owned(),
+                confidence: 1.0,
+            },
+            grave: false,
+            url: Some(url.to_owned()),
+            seen: seg.symbol_seen,
+            second: Some(Second::Symbol(seg.which.clone())),
+        });
+    }
+    out
+}
+
+/// O alistamento recusa so se algum achado pode recusar (simbolo nao pode).
+fn gate_blocked(mode: Mode, bad: &[Finding]) -> bool {
+    gate_refuses(mode, bad.iter().any(Finding::blocks))
+}
+
+/// Texto lido da imagem em spoiler: uma linha, curto, sem `||` solto.
+fn spoiler(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("||{}||", escape_markdown(&truncate(&line, SPOILER_MAX)))
+}
+
+/// O texto de um achado no embed, com a URL da imagem em spoiler.
+fn finding_value(f: &Finding) -> String {
+    let mut value = match &f.second {
+        Some(Second::Text(text)) => format!("Text in image: {}", spoiler(text)),
+        Some(Second::Symbol(which)) if which.is_empty() => "Possible hate symbol".to_owned(),
+        Some(Second::Symbol(which)) => format!(
+            "Possible hate symbol: {}",
+            escape_markdown(&truncate(which, 100))
+        ),
+        None => format!(
+            "{} ({:.2}%): {}",
+            f.verdict.category.label(),
+            f.verdict.confidence * 100.0,
+            escape_markdown(&truncate(&f.verdict.reason, 200))
+        ),
+    };
+    if let Some(url) = &f.url {
+        value.push_str(&format!("\n||{url}||"));
+    }
+    truncate(&value, 1000)
+}
+
 /// O apelido tem o termo grave.
 fn nick_grave(fresh: &[Finding]) -> bool {
-    fresh.iter().any(|f| f.grave && f.source == "Nickname")
+    fresh
+        .iter()
+        .any(|f| f.grave && f.second.is_none() && f.source == "Nickname")
+}
+
+/// Rotulo da pasta de feedback para o clique da staff.
+fn feedback_label(rec: &AlertRec, false_positive: bool) -> &'static str {
+    match (rec.symbol, false_positive) {
+        (true, true) => "sem-simbolo",
+        (true, false) => "simbolo",
+        (false, true) => "ok",
+        (false, false) => "explicito",
+    }
 }
 
 /// Os motivos da DM, em ingles ou em portugues.
@@ -1464,6 +1887,13 @@ fn reason_summary(rec: &AlertRec, portuguese: bool) -> String {
             "ofensa grave no nome, apelido ou bio"
         } else {
             "serious offensive language in name, nickname or bio"
+        });
+    }
+    if rec.image_text {
+        parts.push(if portuguese {
+            "texto ofensivo grave em imagem de perfil"
+        } else {
+            "serious offensive text in a profile image"
         });
     }
     if rec.image {
@@ -1480,8 +1910,14 @@ fn reason_summary(rec: &AlertRec, portuguese: bool) -> String {
 fn log_observed(user_id: u64, findings: &[Finding]) {
     for f in findings {
         info!(
-            "moderacao (observar): usuario {user_id} chave {} confianca {:.3}",
-            f.key, f.verdict.confidence
+            "moderacao (observar): usuario {user_id} chave {} confianca {:.3}{}",
+            f.key,
+            f.verdict.confidence,
+            match &f.second {
+                Some(Second::Text(_)) => " (texto na imagem)",
+                Some(Second::Symbol(_)) => " (simbolo)",
+                None => "",
+            }
         );
     }
 }
@@ -1522,7 +1958,12 @@ fn write_feedback(dir: &str, label: &str, key: &str, bytes: &[u8]) -> Result<(),
         .map_err(|e| e.to_string())?;
     let name = path.to_str().ok_or("caminho invalido")?;
     write_atomic(name, bytes).map_err(|e| e.to_string())?;
-    let other = if label == "ok" { "explicito" } else { "ok" };
+    let other = match label {
+        "ok" => "explicito",
+        "simbolo" => "sem-simbolo",
+        "sem-simbolo" => "simbolo",
+        _ => "ok",
+    };
     let _ = std::fs::remove_file(feedback_path(dir, other, key, ext));
     Ok(())
 }
@@ -1652,11 +2093,16 @@ pub async fn enlist_gate(
         .into_iter()
         .filter(|f| f.verdict.category != Category::Ok)
         .collect();
-    if !gate_refuses(me.cfg.mode, !bad.is_empty()) {
-        log_observed(subject.user_id.get(), &bad);
+    let fresh: Vec<Finding> = bad.iter().filter(|f| !f.seen).cloned().collect();
+    if !gate_blocked(me.cfg.mode, &bad) {
+        // Observar so loga; no alertar um simbolo avisa a staff sem recusar.
+        if me.cfg.mode == Mode::Observar {
+            log_observed(subject.user_id.get(), &bad);
+        } else if !fresh.is_empty() {
+            me.notify(ctx, &subject, Trigger::Alistamento, &fresh).await;
+        }
         return None;
     }
-    let fresh: Vec<Finding> = bad.iter().filter(|f| !f.seen).cloned().collect();
     if !fresh.is_empty() {
         me.notify(ctx, &subject, Trigger::Alistamento, &fresh).await;
     }
@@ -1702,7 +2148,7 @@ pub async fn on_component(ctx: &serenity::Context, press: &serenity::ComponentIn
     }
 
     let rec = match act {
-        "conf" => read_only(|st| st.alert(alert_id)),
+        "conf" => with_store(|st| st.confirm(alert_id)),
         "fp" => with_store(|st| st.false_positive(alert_id)),
         "undo" => read_only(|st| st.alert(alert_id)),
         _ => return,
@@ -1724,7 +2170,7 @@ pub async fn on_component(ctx: &serenity::Context, press: &serenity::ComponentIn
     // Baixar a imagem demora mais que os 3 s da interacao: roda a parte.
     if act != "undo" {
         let (me, rec) = (Arc::clone(me), rec.clone());
-        let label = if act == "fp" { "ok" } else { "explicito" };
+        let label = feedback_label(&rec, act == "fp");
         tokio::spawn(async move { me.save_feedback(&rec, label).await });
     }
 
@@ -1933,6 +2379,7 @@ mod tests {
             grave,
             url: None,
             seen: false,
+            second: None,
         }
     }
 
@@ -2267,5 +2714,193 @@ mod tests {
             "serious offensive language in name, nickname or bio, explicit profile image"
         );
         assert!(reason_summary(&rec, true).starts_with("ofensa grave"));
+    }
+
+    fn second_finding(second: Second) -> Finding {
+        let grave = matches!(second, Second::Text(_));
+        Finding {
+            grave,
+            second: Some(second),
+            ..finding(Category::Explicito, 1.0, grave)
+        }
+    }
+
+    #[test]
+    fn resposta_da_segunda_passada() {
+        let extra = vec![];
+        let ok = r#"{"texto":"oi","simbolo":false,"qual":""}"#;
+        let SecondReply::Done(seg) = parse_second(200, ok, &extra).unwrap() else {
+            panic!("deveria ser Done");
+        };
+        assert!(!seg.text_hit && !seg.symbol && seg.text.is_empty());
+        let bad = r#"{"texto":"oi nigger","simbolo":true,"qual":"Sonnenrad"}"#;
+        let SecondReply::Done(seg) = parse_second(200, bad, &extra).unwrap() else {
+            panic!("deveria ser Done");
+        };
+        assert!(seg.text_hit && seg.symbol);
+        assert_eq!(seg.which, "Sonnenrad");
+        assert_eq!(
+            parse_second(503, r#"{"erro":"cpu"}"#, &extra),
+            Ok(SecondReply::Busy)
+        );
+        assert_eq!(parse_second(404, "", &extra), Ok(SecondReply::Absent));
+        assert!(parse_second(500, "", &extra).is_err());
+        assert!(parse_second(200, "{quebrado", &extra).is_err());
+        let terms = vec!["fascista".to_owned()];
+        let SecondReply::Done(seg) = parse_second(200, r#"{"texto":"Fascista"}"#, &terms).unwrap()
+        else {
+            panic!("deveria ser Done");
+        };
+        assert!(seg.text_hit);
+    }
+
+    #[test]
+    fn texto_na_imagem_vira_proposta_e_simbolo_so_aviso() {
+        let text = second_finding(Second::Text("x".to_owned()));
+        let symbol = second_finding(Second::Symbol("x".to_owned()));
+        assert_eq!(decide_finding(Mode::Alertar, &text, 0.85), Action::Proposal);
+        // Nem com confianca 1.0 e limiar zero o simbolo vira proposta.
+        for min in [0.0, 0.5, 1.0] {
+            assert_eq!(decide_finding(Mode::Alertar, &symbol, min), Action::Alert);
+            let (p, a) = split(Mode::Alertar, std::slice::from_ref(&symbol), min);
+            assert!(p.is_empty() && a.len() == 1);
+        }
+        for f in [&text, &symbol] {
+            assert_eq!(decide_finding(Mode::Observar, f, 0.0), Action::Nothing);
+            let (p, a) = split(Mode::Observar, std::slice::from_ref(f), 0.0);
+            assert!(p.is_empty() && a.is_empty());
+        }
+        assert!(!nick_grave(&[text]));
+    }
+
+    #[test]
+    fn alistamento_com_segunda_passada() {
+        let text = second_finding(Second::Text("x".to_owned()));
+        let symbol = second_finding(Second::Symbol("x".to_owned()));
+        assert!(gate_blocked(Mode::Alertar, std::slice::from_ref(&text)));
+        assert!(!gate_blocked(Mode::Alertar, std::slice::from_ref(&symbol)));
+        assert!(gate_blocked(Mode::Alertar, &[symbol.clone(), text.clone()]));
+        assert!(!gate_blocked(Mode::Observar, &[text, symbol]));
+        assert!(!gate_blocked(Mode::Alertar, &[]));
+    }
+
+    #[test]
+    fn achados_da_segunda_passada_e_decisao_da_staff() {
+        let seg = SecondPass {
+            text: "oi".to_owned(),
+            text_hit: true,
+            symbol: true,
+            which: "x".to_owned(),
+            ..SecondPass::default()
+        };
+        assert_eq!(
+            second_to_findings("Discord avatar", "avatar:x", "https://u", &seg).len(),
+            2
+        );
+
+        let mut st = Store::default();
+        st.put("avatar:x", &verdict(Category::Ok, 0.0), "https://u");
+        st.set_second("avatar:x", &seg);
+        // So a primeira gravacao vale: nunca repete.
+        st.set_second("avatar:x", &SecondPass::default());
+        assert!(st.verdicts["avatar:x"].segunda.as_ref().unwrap().symbol);
+        assert_eq!(st.second_counts(), (1, 0, 1, 1));
+        st.mark_second("avatar:x", &Second::Symbol(String::new()));
+        st.add_alert(AlertRec {
+            id: "s1".to_owned(),
+            keys: vec!["avatar:x".to_owned()],
+            symbol: true,
+            ..AlertRec::default()
+        });
+        st.confirm("s1");
+        let cached = st.verdicts["avatar:x"].segunda.clone().unwrap();
+        assert!(cached.symbol_seen && cached.symbol_review == Some(true));
+        st.false_positive("s1");
+        let cached = st.verdicts["avatar:x"].segunda.clone().unwrap();
+        assert_eq!(cached.symbol_review, Some(false));
+        assert!(!cached.text_cleared);
+        // Falso positivo no simbolo tira o achado; o texto grave continua.
+        let found = second_to_findings("Discord avatar", "avatar:x", "https://u", &cached);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].blocks());
+    }
+
+    #[test]
+    fn segunda_passada_pendente_e_contagem() {
+        let mut st = Store::default();
+        st.put("avatar:a", &verdict(Category::Ok, 0.0), "https://a");
+        st.put("avatar:b", &verdict(Category::Explicito, 0.9), "https://b");
+        st.put("avatar:c", &verdict(Category::Ok, 0.0), "https://c");
+        st.set_second("avatar:c", &SecondPass::default());
+        assert_eq!(
+            st.pending_second(10),
+            vec![("avatar:a".to_owned(), "https://a".to_owned())]
+        );
+        assert_eq!(st.second_counts(), (1, 1, 0, 0));
+    }
+
+    #[test]
+    fn cache_antigo_sem_segunda_carrega() {
+        let old = r#"{"verdicts":{"avatar:x":{"category":"ok","reason":"r","confidence":0.1,
+            "alerted":false,"at":"2026-12-01T00:00:00Z","url":"https://u"}},"alerts":[]}"#;
+        let st: Store = serde_json::from_str(old).unwrap();
+        assert!(st.verdicts["avatar:x"].segunda.is_none());
+        // E sem o campo novo ao gravar de volta.
+        assert!(!serde_json::to_string(&st).unwrap().contains("segunda"));
+        let with = Entry {
+            segunda: Some(SecondPass {
+                symbol: true,
+                ..SecondPass::default()
+            }),
+            ..st.verdicts["avatar:x"].clone()
+        };
+        let back: Entry = serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
+        assert_eq!(back.segunda, with.segunda);
+        // Campos novos faltando dentro de `segunda` tambem tem padrao.
+        let partial: SecondPass = serde_json::from_str(r#"{"symbol":true}"#).unwrap();
+        assert!(partial.symbol && !partial.text_hit);
+    }
+
+    #[test]
+    fn spoiler_do_texto_da_imagem() {
+        assert_eq!(spoiler("a\n b"), "||a b||");
+        let s = spoiler("x || y");
+        assert!(!s[2..s.len() - 2].contains("||"));
+        assert!(spoiler(&"a".repeat(1000)).chars().count() <= SPOILER_MAX + 4);
+        let f = second_finding(Second::Symbol("Sonnenrad".to_owned()));
+        assert!(finding_value(&f).starts_with("Possible hate symbol: Sonnenrad"));
+        let f = second_finding(Second::Text("abc".to_owned()));
+        assert!(finding_value(&f).starts_with("Text in image: ||abc||"));
+    }
+
+    #[test]
+    fn saida_do_modo_cpu_e_rotulos_de_feedback() {
+        assert!(device_left_cpu("cpu", "gpu"));
+        assert!(!device_left_cpu("cpu", "cpu"));
+        assert!(!device_left_cpu("", "gpu"));
+        assert!(!device_left_cpu("gpu", "cpu"));
+        assert!(!device_left_cpu("cpu", ""));
+        let sym = AlertRec {
+            symbol: true,
+            ..AlertRec::default()
+        };
+        assert_eq!(feedback_label(&sym, false), "simbolo");
+        assert_eq!(feedback_label(&sym, true), "sem-simbolo");
+        assert_eq!(feedback_label(&AlertRec::default(), true), "ok");
+        assert_eq!(feedback_label(&AlertRec::default(), false), "explicito");
+    }
+
+    #[test]
+    fn feedback_de_simbolo_troca_de_pasta() {
+        let dir = std::env::temp_dir().join(format!("ccore-fbs-{}", std::process::id()));
+        let d = dir.to_str().unwrap();
+        let png = b"\x89PNG\r\n\x1a\nresto";
+        write_feedback(d, "simbolo", "avatar:x", png).unwrap();
+        let a = feedback_path(d, "simbolo", "avatar:x", "png");
+        assert!(a.exists());
+        write_feedback(d, "sem-simbolo", "avatar:x", png).unwrap();
+        assert!(!a.exists());
+        assert!(feedback_path(d, "sem-simbolo", "avatar:x", "png").exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
