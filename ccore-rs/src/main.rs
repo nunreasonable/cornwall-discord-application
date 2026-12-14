@@ -197,7 +197,10 @@ async fn main() -> Result<(), Error> {
                 }
 
                 // Sem a secao (ou sem o quadro), o /alistar-se segue como antes.
-                altcheck::init(data_config.clone(), http.clone());
+                if altcheck::init(data_config.clone(), http.clone()).is_some() {
+                    // Apaga o que passou das horas de retencao.
+                    altcheck::review::spawn_sweep(ctx.clone());
+                }
 
                 // O dashboard e acessorio; o bot nao e. Porta ocupada ou config
                 // ruim vira log, e o bot segue.

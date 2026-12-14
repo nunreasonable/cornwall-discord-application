@@ -568,9 +568,83 @@ pub async fn on_component(ctx: &serenity::Context, press: &serenity::ComponentIn
     }
 }
 
+// ------------------------------------------------------------------
+// Limpeza
+// ------------------------------------------------------------------
+
+/// O que fica na mensagem depois do prazo: nada de evidencia nem de quem.
+fn expired_embed(record: &Record) -> serenity::CreateEmbed {
+    let what = match record.kind {
+        Kind::Negado => "Alistamento negado pela checagem de alt.",
+        Kind::Suspeita => "Suspeita de alt.",
+    };
+    let outcome = match (&record.kind, &record.decision) {
+        (Kind::Negado, _) => String::new(),
+        (_, None) => " A proposta expirou sem decisão; nada foi removido.".to_owned(),
+        (_, Some(d)) => match d.action {
+            Action::Removido => format!(" Removido por <@{}>.", d.by),
+            Action::Ignorado => format!(" Ignorado por <@{}>.", d.by),
+        },
+    };
+    serenity::CreateEmbed::new()
+        .title("Checagem de alt: registro apagado")
+        .description(format!(
+            "{what}{outcome}\nOs dados foram apagados depois do prazo de retenção."
+        ))
+        .colour(0x0055_5555)
+}
+
+async fn clean(ctx: &serenity::Context, record: &Record) {
+    if record.channel_id == 0 || record.message_id == 0 {
+        return;
+    }
+    let edit = serenity::EditMessage::new()
+        .content("")
+        .embed(expired_embed(record))
+        .components(vec![])
+        .allowed_mentions(serenity::CreateAllowedMentions::new());
+    let result = serenity::ChannelId::new(record.channel_id)
+        .edit_message(ctx, serenity::MessageId::new(record.message_id), edit)
+        .await;
+    if let Err(cause) = result {
+        // Mensagem apagada a mao: o registro sai do mesmo jeito.
+        warn!("checagem de alt: nao limpei a mensagem {}: {cause}", record.id);
+    }
+}
+
+/// A cada 5 min: registros vencidos saem do disco e da mensagem; fotos de
+/// ban de quem saiu da blacklist somem.
+pub fn spawn_sweep(ctx: serenity::Context) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(300));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            for record in take_expired(Utc::now().timestamp()) {
+                clean(&ctx, &record).await;
+            }
+            if let Some(alt) = super::get()
+                && let Ok(board) = alt.trello.board().await
+            {
+                super::snapshot::prune(&board);
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mensagem_vencida_nao_mostra_evidencia() {
+        let mut r = record("a", 0);
+        r.evidence = vec!["Card: segredo".into()];
+        r.user_id = 777;
+        let text = format!("{:?}", expired_embed(&r));
+        assert!(!text.contains("segredo") && !text.contains("777"));
+        assert!(text.contains("expirou sem decisão"));
+    }
 
     #[test]
     fn botoes_levam_o_id() {
