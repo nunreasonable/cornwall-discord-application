@@ -1200,7 +1200,6 @@ pub async fn enlist(d: &Dashboard, req: &mut Req) -> Reply {
                 ),
                 "accountAgeDays": check.account_age_days,
                 "friends": check.friends,
-                "badges": check.badges_display(),
             }),
         );
     }
@@ -1216,7 +1215,6 @@ pub async fn enlist(d: &Dashboard, req: &mut Req) -> Reply {
                 "reason": "Conta ROBLOX não atende aos critérios mínimos de confiabilidade.",
                 "accountAgeDays": check.account_age_days,
                 "friends": check.friends,
-                "badges": check.badges_display(),
             }),
         );
     }
@@ -1298,7 +1296,6 @@ pub async fn enlist(d: &Dashboard, req: &mut Req) -> Reply {
             "approved": true,
             "accountAgeDays": check.account_age_days,
             "friends": check.friends,
-            "badges": check.badges_display(),
             "rolesAdded": role_names,
             "nicknameChanged": applied.nickname_changed,
             "warnings": warnings,

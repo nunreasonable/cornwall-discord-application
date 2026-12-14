@@ -187,12 +187,6 @@ fn account_embed(
             true,
         );
 
-    // A lista de badges passou a exigir login no ROBLOX; sem ela, o campo some.
-    if let Some(count) = check.badges {
-        let count = if count >= 100 { "100+".to_owned() } else { count.to_string() };
-        embed = embed.field("Badges", count, true);
-    }
-
     if let Some(thumb) = &d.headshot {
         embed = embed.thumbnail(thumb);
     }

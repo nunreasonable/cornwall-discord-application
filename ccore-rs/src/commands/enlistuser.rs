@@ -112,11 +112,7 @@ pub async fn enlistuser(
         ctx.channel_id().send_message(ctx, notice).await?;
     }
 
-    let description = if check.badges.is_some() {
-        "Bem vindo ao 12°!"
-    } else {
-        "Bem vindo ao 12°! (Badges indisponíveis no momento.)"
-    };
+    let description = "Bem vindo ao 12°!";
 
     let bot_avatar = sctx.cache.current_user().face();
     let embed = serenity::CreateEmbed::new()

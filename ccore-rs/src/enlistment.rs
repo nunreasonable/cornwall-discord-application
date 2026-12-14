@@ -3,7 +3,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use poise::serenity_prelude as serenity;
 use reqwest::Client;
-use serde::{Deserialize, de::DeserializeOwned, de::IgnoredAny};
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
 use serenity::Mentionable;
 use tracing::{info, warn};
@@ -29,8 +29,6 @@ pub struct RobloxCheck {
     pub friends: u32,
     /// Conta banida pelo ROBLOX.
     pub banned: bool,
-    /// None quando a API de badges falhou. Badge e bonus, nunca bloqueia.
-    pub badges: Option<usize>,
     /// Patente no grupo British Army; Err quando a consulta falhou. So
     /// informa, nunca bloqueia.
     pub army: Result<Option<crate::british_army::GroupRank>, String>,
@@ -50,11 +48,6 @@ impl RobloxCheck {
         }
     }
 
-    pub fn badges_display(&self) -> String {
-        self.badges
-            .map_or_else(|| "Indisponível".to_owned(), |count| count.to_string())
-    }
-
     pub fn alt_embed(&self) -> serenity::CreateEmbed {
         if self.banned {
             return embeds::error(
@@ -72,7 +65,6 @@ impl RobloxCheck {
             true,
         )
         .field("Amigos", self.friends.to_string(), true)
-        .field("Badges (bônus)", self.badges_display(), true)
     }
 }
 
@@ -120,11 +112,6 @@ struct UserInfo {
 #[derive(Deserialize)]
 struct FriendCount {
     count: u32,
-}
-
-#[derive(Deserialize)]
-struct Badges {
-    data: Vec<IgnoredAny>,
 }
 
 /// O ROBLOX limita o username a 20 caracteres; passar disso nem chega na API.
@@ -189,7 +176,6 @@ pub async fn verify_roblox(http: &Client, username: &str) -> Result<RobloxCheck,
     )
     .await?;
 
-    let badges = fetch_badges(http, user_id).await;
     let army = crate::british_army::rank_of(http, user_id).await;
 
     Ok(RobloxCheck {
@@ -198,7 +184,6 @@ pub async fn verify_roblox(http: &Client, username: &str) -> Result<RobloxCheck,
         account_age_days: (Utc::now() - created.to_utc()).num_days(),
         friends: friends.count,
         banned: info.is_banned,
-        badges,
         army,
     })
 }
@@ -273,18 +258,6 @@ async fn get_json<T: DeserializeOwned>(
         .json()
         .await
         .map_err(describe)
-}
-
-async fn fetch_badges(http: &Client, user_id: u64) -> Option<usize> {
-    let url =
-        format!("https://badges.roblox.com/v1/users/{user_id}/badges?limit=100&sortOrder=Asc");
-    match get_json::<Badges>(http, &url, "status de erro").await {
-        Ok(badges) => Some(badges.data.len()),
-        Err(cause) => {
-            warn!("falha ao consultar badges ROBLOX: {cause}");
-            None
-        }
-    }
 }
 
 fn describe(error: reqwest::Error) -> String {
@@ -540,7 +513,6 @@ pub fn log_embed(
             true,
         )
         .field("Amigos", check.friends.to_string(), true)
-        .field("Badges", check.badges_display(), true)
         .field("Conta do Discord criada", discord.created_display(), true)
         .field("No servidor desde", discord.joined_display(), true)
         .field(
@@ -643,7 +615,6 @@ mod tests {
             account_age_days: days,
             friends,
             banned: false,
-            badges: None,
             army: Ok(None),
         }
     }
