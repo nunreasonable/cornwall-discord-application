@@ -246,6 +246,14 @@ pub async fn alistar_se(ctx: Context<'_>) -> Result<(), Error> {
         return Ok(());
     }
 
+    // Blacklist do Trello: so nega com prova de posse; falha de consulta libera.
+    if let Some(alt) = crate::altcheck::get()
+        && let Some(denied) = alt.proof_gate(sctx, guild_id, &target).await
+    {
+        reply(denied).await?;
+        return Ok(());
+    }
+
     if !check.is_likely_main() {
         reply(check.alt_embed()).await?;
         return Ok(());

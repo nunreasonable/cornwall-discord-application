@@ -194,6 +194,9 @@ async fn main() -> Result<(), Error> {
                     info!("moderacao de perfil ligada");
                 }
 
+                // Sem a secao (ou sem o quadro), o /alistar-se segue como antes.
+                altcheck::init(data_config.clone(), http.clone());
+
                 // O dashboard e acessorio; o bot nao e. Porta ocupada ou config
                 // ruim vira log, e o bot segue.
                 let dashboard = match dashboard::start(dashboard::Deps {
