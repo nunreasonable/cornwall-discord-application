@@ -107,6 +107,8 @@
         "enabled": false,
         "endpoint": "http://127.0.0.1:9932",
         "apiKey": null,
+        // Ou, em vez do apiKey, o proprio arquivo da chave (criado pelo install.sh).
+        "apiKeyFile": "/home/daeese/.config/ccore-vision/api-key",
         "alertChannelId": 0,
         "adminUserIds": [],
         "autoTimeoutHours": 24,

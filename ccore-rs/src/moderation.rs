@@ -844,11 +844,8 @@ pub fn init(
 ) -> Option<&'static Arc<Moderation>> {
     let cfg = cfg.filter(|c| c.enabled)?;
     let mut headers = reqwest::header::HeaderMap::new();
-    if let Some(key) = cfg
-        .api_key
-        .as_deref()
-        .map(str::trim)
-        .filter(|k| !k.is_empty())
+    if let Some(key) =
+        crate::config::resolve_api_key(cfg.api_key.as_deref(), cfg.api_key_file.as_deref())
         && let Ok(mut value) = reqwest::header::HeaderValue::from_str(&format!("Bearer {key}"))
     {
         value.set_sensitive(true);

@@ -110,12 +110,10 @@ fn lock(state: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
 impl Llm {
     pub fn new(config: LlmConfig) -> Arc<Self> {
         let mut headers = reqwest::header::HeaderMap::new();
-        if let Some(key) = config
-            .api_key
-            .as_deref()
-            .map(str::trim)
-            .filter(|k| !k.is_empty())
-            && let Ok(mut value) = reqwest::header::HeaderValue::from_str(&format!("Bearer {key}"))
+        if let Some(key) = crate::config::resolve_api_key(
+            config.api_key.as_deref(),
+            config.api_key_file.as_deref(),
+        ) && let Ok(mut value) = reqwest::header::HeaderValue::from_str(&format!("Bearer {key}"))
         {
             value.set_sensitive(true);
             headers.insert(reqwest::header::AUTHORIZATION, value);

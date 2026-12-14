@@ -91,6 +91,10 @@ pub struct LlmConfig {
     /// como antes.
     #[serde(default)]
     pub api_key: Option<String>,
+    /// Alternativa ao apiKey: le a chave do arquivo (o mesmo do --api-key-file),
+    /// sem copiar o segredo para a config.
+    #[serde(default)]
+    pub api_key_file: Option<String>,
     /// Nome do servico (unit de usuario do systemd, ou init.d com o nome igual)
     /// que roda o llama-server.
     #[serde(default = "llm_service")]
@@ -131,6 +135,20 @@ impl std::fmt::Debug for LlmConfig {
     }
 }
 
+/// A chave do llama-server: o apiKey, ou o conteudo do apiKeyFile. Vazia: None.
+pub fn resolve_api_key(key: Option<&str>, file: Option<&str>) -> Option<String> {
+    let from_file = || {
+        let path = file?.trim();
+        std::fs::read_to_string(path)
+            .map_err(|e| tracing::warn!("nao consegui ler a chave em {path}: {e}"))
+            .ok()
+    };
+    key.map(str::to_owned)
+        .or_else(from_file)
+        .map(|k| k.trim().to_owned())
+        .filter(|k| !k.is_empty())
+}
+
 /// Moderacao de perfil: texto sem IA e imagens por um modelo de visao local.
 #[derive(Clone, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -140,6 +158,8 @@ pub struct ModerationConfig {
     pub endpoint: String,
     /// A mesma do --api-key-file do llama-server. Vazia: sem cabecalho.
     pub api_key: Option<String>,
+    /// Alternativa ao apiKey: o proprio arquivo do --api-key-file.
+    pub api_key_file: Option<String>,
     /// Canal que recebe os alertas. 0: sem alertas (so a acao automatica).
     pub alert_channel_id: u64,
     /// Unica porta de entrada do /moderacao e dos botoes. Vazia: ninguem.
@@ -159,6 +179,7 @@ impl Default for ModerationConfig {
             enabled: false,
             endpoint: "http://127.0.0.1:9932".to_owned(),
             api_key: None,
+            api_key_file: None,
             alert_channel_id: 0,
             admin_user_ids: Vec::new(),
             auto_timeout_hours: 24,
@@ -414,5 +435,22 @@ mod tests {
     #[test]
     fn recusa_token_vazio() {
         assert!(Config::parse(r#"{ "token": "  " }"#).is_err());
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::resolve_api_key;
+
+    #[test]
+    fn chave_vem_da_config_ou_do_arquivo() {
+        let dir = std::env::temp_dir().join(format!("ccore-key-{}", std::process::id()));
+        std::fs::write(&dir, "segredo\n").unwrap();
+        let file = dir.to_str();
+        assert_eq!(resolve_api_key(Some(" k "), file).as_deref(), Some("k"));
+        assert_eq!(resolve_api_key(None, file).as_deref(), Some("segredo"));
+        assert_eq!(resolve_api_key(None, Some("/nao/existe")), None);
+        assert_eq!(resolve_api_key(Some("  "), None), None);
+        let _ = std::fs::remove_file(dir);
     }
 }
