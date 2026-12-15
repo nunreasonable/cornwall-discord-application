@@ -1,8 +1,7 @@
 //! Verificacao do Bloxlink como porta do alistamento. Quem nao tem o cargo de
 //! verificado nao passa do /alistar-se, e quem escreve no canal de
-//! alistamento sem o cargo recebe o passo a passo. Pergunta ("como?",
-//! "ajuda") tambem recebe resposta: como verificar, ou como se alistar se ja
-//! estiver verificado.
+//! alistamento sem o cargo recebe o passo a passo; pergunta ("como?",
+//! "ajuda") recebe de novo, com intervalo menor. Quem tem o cargo o bot ignora.
 //!
 //! Sem `bloxlinkVerifiedRoleIds` no config, nada disso liga.
 
@@ -52,11 +51,6 @@ pub fn verify_text(config: &Config) -> String {
          **4.** Volte em {channel} e use `/alistar-se`.\n\n\
          Enquanto a conta não estiver verificada, o `/alistar-se` não funciona."
     )
-}
-
-pub fn enlist_text() -> &'static str {
-    "Sua conta já está verificada. Para se alistar, digite `/alistar-se` aqui no canal, \
-     escolha as opções do formulário e preencha seu nome do ROBLOX."
 }
 
 fn fold(c: char) -> char {
@@ -186,20 +180,11 @@ pub async fn on_message(ctx: &serenity::Context, msg: &serenity::Message, config
         Some(member) => member.roles.clone(),
         None => return,
     };
-    if exempt(config, &roles) {
+    // Verificado, staff ou ja alistado: o bot nao se mete.
+    if exempt(config, &roles) || is_verified(config, &roles) {
         return;
     }
-    let question = is_question(&msg.content);
-    let verified = is_verified(config, &roles);
-    if verified && !question {
-        return;
-    }
-    if !take_turn(msg.author.id.get(), question) {
-        return;
-    }
-    if verified {
-        reply(ctx, msg, "Como se alistar", enlist_text().to_owned()).await;
-    } else {
+    if take_turn(msg.author.id.get(), is_question(&msg.content)) {
         reply(ctx, msg, VERIFY_TITLE, verify_text(config)).await;
     }
 }
