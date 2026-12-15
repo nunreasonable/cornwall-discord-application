@@ -258,7 +258,10 @@ impl Llm {
     pub async fn ensure_on(&self) -> Result<(), AskError> {
         self.usable()?;
         let _one = self.starting.lock().await;
-        if !self.is_enabled()
+        // Ligada no bot mas com o servico parado (alguem parou por fora): sobe de novo.
+        let down =
+            self.is_enabled() && !self.service("is-active").await.is_ok_and(|s| s == "active");
+        if (!self.is_enabled() || down)
             && let Err(cause) = self.turn_on("comando").await
         {
             warn!("ia local: nao consegui ligar o modelo: {cause}");

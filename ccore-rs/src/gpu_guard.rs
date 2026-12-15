@@ -2,8 +2,9 @@
 //! jogo aberto derruba o modelo, e o modelo nunca passa do teto de VRAM.
 //!
 //! Jogo = processo lancado pela Steam (o `reaper` com `SteamLaunch`), um
-//! `.exe` do Wine/Proton que nao seja peca do proprio Wine, o gamescope, ou
-//! um nome que o config listar.
+//! `.exe` do Wine/Proton que nao seja peca do proprio Wine, o gamescope, o
+//! Roblox (cliente nativo rodando um `Roblox.app`, ou o Sober), o Minecraft
+//! (cliente Java), ou um nome que o config listar.
 
 use tokio::process::Command;
 
@@ -25,29 +26,64 @@ const WINE_SYSTEM: &[&str] = &[
     "winemenubuilder.exe",
     "tabtip.exe",
     "cmd.exe",
+    "csrss.exe",
+    "winlogon.exe",
+    "wininit.exe",
+    "lsass.exe",
+    "smss.exe",
+    "ntoskrnl.exe",
+    "dllhost.exe",
+    "sihost.exe",
+    "taskhostw.exe",
+];
+
+/// Classes de entrada do cliente do Minecraft (vanilla, Prism, Fabric).
+const MINECRAFT_MAINS: &[&str] = &[
+    "net.minecraft.client.main.Main",
+    "org.prismlauncher.EntryPoint",
+    "net.fabricmc.loader.impl.launch.knot.KnotClient",
 ];
 
 /// Um processo (nome curto e linha de comando com `\0` trocado por espaco)
-/// e jogo?
-pub fn is_game(comm: &str, cmdline: &str, extra: &[String]) -> bool {
+/// e jogo? Devolve o nome pra mostrar.
+pub fn game_name(comm: &str, cmdline: &str, extra: &[String]) -> Option<String> {
     let comm_l = comm.to_lowercase();
     if extra.iter().any(|e| e.eq_ignore_ascii_case(comm)) {
-        return true;
+        return Some(comm.to_owned());
     }
     if comm_l == "gamescope" || comm_l == "gamescope-wl" {
-        return true;
+        return Some(comm.to_owned());
     }
     if cmdline.contains("SteamLaunch") && cmdline.contains("AppId=") {
-        return true;
+        return Some("jogo da Steam".to_owned());
+    }
+    let tokens = || cmdline.split_whitespace();
+    // Cliente nativo do Roblox: `<launcher> run .../Roblox.app ...`; o comm
+    // dele e "Main", sem nada que lembre o jogo.
+    if comm_l == "sober"
+        || tokens().any(|t| {
+            let t = t.trim_end_matches('/');
+            t == "Roblox.app" || t.ends_with("/Roblox.app") || t.contains("org.vinegarhq.Sober")
+        })
+    {
+        return Some("Roblox".to_owned());
+    }
+    if tokens().any(|t| MINECRAFT_MAINS.contains(&t)) {
+        return Some("Minecraft".to_owned());
     }
     // O comm tem no maximo 15 caracteres: o nome inteiro vem da linha de comando.
-    let first = cmdline.split_whitespace().next().unwrap_or("");
+    let first = tokens().next().unwrap_or("");
     let exe = first
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or(first)
         .to_lowercase();
-    exe.ends_with(".exe") && !WINE_SYSTEM.contains(&exe.as_str())
+    (exe.ends_with(".exe") && !WINE_SYSTEM.contains(&exe.as_str())).then_some(exe)
+}
+
+#[cfg(test)]
+fn is_game(comm: &str, cmdline: &str, extra: &[String]) -> bool {
+    game_name(comm, cmdline, extra).is_some()
 }
 
 /// O primeiro jogo aberto, pelo nome, ou None.
@@ -68,9 +104,8 @@ pub fn game_running(extra: &[String]) -> Option<String> {
         let cmdline = std::fs::read(format!("{base}/cmdline"))
             .map(|raw| String::from_utf8_lossy(&raw).replace('\0', " "))
             .unwrap_or_default();
-        let comm = comm.trim();
-        if is_game(comm, &cmdline, extra) {
-            return Some(comm.to_owned());
+        if let Some(game) = game_name(comm.trim(), &cmdline, extra) {
+            return Some(game);
         }
     }
     None
@@ -123,6 +158,25 @@ mod tests {
             none
         ));
         assert!(is_game("gamescope", "gamescope -W 1920 -- x", none));
+        assert_eq!(
+            game_name(
+                "Main",
+                "/home/x/.local/share/ginrose/rosemary/rosemary run /home/x/.local/share/ginrose/versions/version-1/Roblox.app -protocolString x",
+                none
+            )
+            .as_deref(),
+            Some("Roblox")
+        );
+        assert!(is_game("sober", "/app/bin/sober", none));
+        assert_eq!(
+            game_name(
+                "java",
+                "/usr/bin/java -Xmx4G -cp a.jar org.prismlauncher.EntryPoint",
+                none
+            )
+            .as_deref(),
+            Some("Minecraft")
+        );
         assert!(is_game(
             "minecraft",
             "java -jar x",
@@ -150,6 +204,21 @@ mod tests {
             none
         ));
         assert!(!is_game("kitty", "kitty", none));
+        assert!(!is_game(
+            "csrss.exe",
+            "C:\\windows\\system32\\csrss.exe",
+            none
+        ));
+        assert!(!is_game(
+            "rosemary",
+            "/home/x/.local/share/ginrose/rosemary/rosemary",
+            none
+        ));
+        assert!(!is_game(
+            "java",
+            "java -jar org.prismlauncher.PrismLauncher.jar",
+            none
+        ));
         assert!(!is_game("llama-server", "llama-server -m x.gguf", none));
     }
 
