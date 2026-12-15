@@ -18,10 +18,31 @@ const HELP: &str = "Comandos:\n\
                     >ia on        - ligar a IA local\n\
                     >ia off       - desligar a IA local\n\
                     >ia status    - estado da IA local\n\
+                    >cargos ID    - cargos do servidor (nome e id)\n\
                     >help         - esta ajuda\n\
                     >exit         - encerrar esta sessao";
 
 type Llm = Option<Arc<crate::llm::Llm>>;
+
+/// ">cargos ID": nome e id dos cargos de um servidor, do mais alto ao mais
+/// baixo. Serve pra achar o id de um cargo sem modo desenvolvedor.
+async fn roles_command(http: &serenity::Http, arg: &str) -> String {
+    let Some(id) = arg.parse::<u64>().ok().filter(|&id| id != 0) else {
+        return "Uso: >cargos ID_DO_SERVIDOR".to_owned();
+    };
+    match serenity::GuildId::new(id).roles(http).await {
+        Ok(roles) => {
+            let mut roles: Vec<_> = roles.into_values().collect();
+            roles.sort_by_key(|r| std::cmp::Reverse(r.position));
+            roles
+                .iter()
+                .map(|r| format!("{}  {}", r.id, r.name))
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+        Err(cause) => format!("Nao consegui ler os cargos: {cause}"),
+    }
+}
 
 /// ">ia on|off|status". O socket e 0600: quem chega aqui e o dono da maquina.
 async fn ia_command(llm: &Llm, arg: &str) -> String {
@@ -179,6 +200,9 @@ async fn session(
             Some("help") => HELP.to_owned(),
             Some(cmd) if cmd == "ia" || cmd.starts_with("ia ") => {
                 ia_command(llm, cmd.trim_start_matches("ia").trim()).await
+            }
+            Some(cmd) if cmd.starts_with("cargos") => {
+                roles_command(http, cmd.trim_start_matches("cargos").trim()).await
             }
             Some(cmd) => match cmd
                 .strip_prefix("channel ")
