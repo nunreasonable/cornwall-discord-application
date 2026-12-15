@@ -15,6 +15,20 @@ pub struct PromotionConfig {
     pub rank_role_ids: Vec<u64>,
     /// Patentes acima de todas (oficiais): quem tem e ignorado; nunca aplicadas.
     pub senior_role_ids: Vec<u64>,
+    /// Patente -> cargos manuais que valem o mesmo (Private -> Kingsman,
+    /// Fusilier...). Nunca aplicados; saem quando a pessoa sobe acima.
+    pub equivalent_role_ids: std::collections::HashMap<String, Vec<u64>>,
+}
+
+impl PromotionConfig {
+    /// (cargo equivalente, patente). Chave que nao e numero e ignorada.
+    pub fn equivalents(&self) -> Vec<(u64, u64)> {
+        self.equivalent_role_ids
+            .iter()
+            .filter_map(|(rank, roles)| rank.parse::<u64>().ok().map(|rank| (rank, roles)))
+            .flat_map(|(rank, roles)| roles.iter().map(move |&role| (role, rank)))
+            .collect()
+    }
 }
 
 /// So os campos que a parte ja portada usa. O serde ignora as outras chaves,

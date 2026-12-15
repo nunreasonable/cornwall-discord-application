@@ -284,6 +284,12 @@ pub async fn aplicar_promocoes(
         found.extend(promotion::parse(&m.content, &ranks));
     }
     let targets = promotion::highest_per_user(&found, &cfg.rank_role_ids);
+    let equivalents = cfg.equivalents();
+    let ladder = promotion::Ladder {
+        ranks: &cfg.rank_role_ids,
+        equivalents: &equivalents,
+        senior: &cfg.senior_role_ids,
+    };
 
     let mut report = Report {
         messages: messages.len(),
@@ -312,7 +318,7 @@ pub async fn aplicar_promocoes(
             }
         };
         let roles: Vec<u64> = member.roles.iter().map(|r| r.get()).collect();
-        match promotion::decide(&roles, rank, &cfg.rank_role_ids, &cfg.senior_role_ids) {
+        match promotion::decide(&roles, rank, &ladder) {
             Decision::Same => report.same.push(format!("{mention} ({})", role_name(rank))),
             Decision::Above(r) => report.above.push(format!(
                 "{mention} ({}, listado como {})",

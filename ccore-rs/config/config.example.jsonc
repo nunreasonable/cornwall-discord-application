@@ -36,7 +36,9 @@
     "promotion": {
         "channelId": 0,
         "rankRoleIds": [],
-        "seniorRoleIds": []
+        "seniorRoleIds": [],
+        // Cargos manuais que valem uma patente: { "idDaPatente": [ids] }.
+        "equivalentRoleIds": {}
     },
     // CSV publicado de cada aba. promotions: mostra "antiga -> nova".
     "spreadsheetInfoTabs": [

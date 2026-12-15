@@ -185,15 +185,36 @@ pub enum Decision {
     Promote { from: Option<u64>, remove: Vec<u64> },
 }
 
-/// `ladder`: patentes da mais baixa para a mais alta. `senior`: acima de todas.
-pub fn decide(roles: &[u64], rank: u64, ladder: &[u64], senior: &[u64]) -> Decision {
-    if let Some(&s) = roles.iter().find(|r| senior.contains(r)) {
+/// A escada de patentes.
+pub struct Ladder<'a> {
+    /// Da mais baixa para a mais alta; so estas o bot aplica.
+    pub ranks: &'a [u64],
+    /// (cargo, patente): cargo manual que vale o mesmo que a patente
+    /// (Kingsman, Fusilier... = Private). Nunca aplicado; sai na promocao.
+    pub equivalents: &'a [(u64, u64)],
+    /// Acima de todas (oficiais): quem tem e ignorado.
+    pub senior: &'a [u64],
+}
+
+impl Ladder<'_> {
+    fn level(&self, role: u64) -> Option<usize> {
+        let rank = self
+            .equivalents
+            .iter()
+            .find(|&&(alias, _)| alias == role)
+            .map_or(role, |&(_, rank)| rank);
+        self.ranks.iter().position(|&r| r == rank)
+    }
+}
+
+pub fn decide(roles: &[u64], rank: u64, ladder: &Ladder) -> Decision {
+    if let Some(&s) = roles.iter().find(|r| ladder.senior.contains(r)) {
         return Decision::Above(s);
     }
-    let target = ladder.iter().position(|&r| r == rank).unwrap_or(0);
+    let target = ladder.level(rank).unwrap_or(0);
     let held: Vec<(usize, u64)> = roles
         .iter()
-        .filter_map(|r| ladder.iter().position(|l| l == r).map(|i| (i, *r)))
+        .filter_map(|&r| ladder.level(r).map(|i| (i, r)))
         .collect();
     if held.iter().any(|&(i, _)| i == target) && held.iter().all(|&(i, _)| i <= target) {
         return Decision::Same;
@@ -277,6 +298,13 @@ mod tests {
     const ENSIGN: u64 = 9;
     const LADDER: &[u64] = &[RECRUIT, PRIVATE, LCPL, CPL, SJT];
     const SENIOR: &[u64] = &[ENSIGN];
+    const KINGSMAN: u64 = 20;
+    const EQUIV: &[(u64, u64)] = &[(KINGSMAN, PRIVATE)];
+    const L: Ladder = Ladder {
+        ranks: LADDER,
+        equivalents: EQUIV,
+        senior: SENIOR,
+    };
 
     fn ranks() -> Vec<(u64, String)> {
         vec![
@@ -333,21 +361,18 @@ mod tests {
 
     #[test]
     fn decisoes() {
-        assert_eq!(decide(&[CPL], CPL, LADDER, SENIOR), Decision::Same);
-        assert_eq!(decide(&[SJT], CPL, LADDER, SENIOR), Decision::Above(SJT));
+        assert_eq!(decide(&[CPL], CPL, &L), Decision::Same);
+        assert_eq!(decide(&[SJT], CPL, &L), Decision::Above(SJT));
+        assert_eq!(decide(&[ENSIGN], CPL, &L), Decision::Above(ENSIGN));
         assert_eq!(
-            decide(&[ENSIGN], CPL, LADDER, SENIOR),
-            Decision::Above(ENSIGN)
-        );
-        assert_eq!(
-            decide(&[PRIVATE, 77], CPL, LADDER, SENIOR),
+            decide(&[PRIVATE, 77], CPL, &L),
             Decision::Promote {
                 from: Some(PRIVATE),
                 remove: vec![PRIVATE]
             }
         );
         assert_eq!(
-            decide(&[77], CPL, LADDER, SENIOR),
+            decide(&[77], CPL, &L),
             Decision::Promote {
                 from: None,
                 remove: vec![]
@@ -355,14 +380,32 @@ mod tests {
         );
         // Duas patentes de baixo (sobra de antes): as duas saem.
         assert_eq!(
-            decide(&[RECRUIT, LCPL], CPL, LADDER, SENIOR),
+            decide(&[RECRUIT, LCPL], CPL, &L),
             Decision::Promote {
                 from: Some(LCPL),
                 remove: vec![RECRUIT, LCPL]
             }
         );
         // Ja tem a patente (mesmo com uma de baixo esquecida): nao mexe.
-        assert_eq!(decide(&[PRIVATE, CPL], CPL, LADDER, SENIOR), Decision::Same);
+        assert_eq!(decide(&[PRIVATE, CPL], CPL, &L), Decision::Same);
+    }
+
+    #[test]
+    fn equivalente_de_private() {
+        // Kingsman listado como Private: ja tem, e o Kingsman fica.
+        assert_eq!(decide(&[KINGSMAN], PRIVATE, &L), Decision::Same);
+        // Listado como Recruit: tem patente acima.
+        assert_eq!(decide(&[KINGSMAN], RECRUIT, &L), Decision::Above(KINGSMAN));
+        // Promovido a Corporal: o Kingsman sai junto.
+        assert_eq!(
+            decide(&[KINGSMAN, 77], CPL, &L),
+            Decision::Promote {
+                from: Some(KINGSMAN),
+                remove: vec![KINGSMAN]
+            }
+        );
+        // Titulo "Kingsman:" nao abre secao: ele nao esta entre as patentes.
+        assert!(parse("Kingsman:\n<@10>", &ranks()).is_empty());
     }
 
     #[test]
