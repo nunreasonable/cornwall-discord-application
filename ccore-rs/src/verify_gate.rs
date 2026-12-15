@@ -43,9 +43,16 @@ pub fn verify_text(config: &Config) -> String {
             || "o canal de alistamento".to_owned(),
             |id| format!("<#{id}>"),
         );
+    let verify_in = config
+        .bloxlink_verify_channel_id
+        .filter(|&id| id != 0)
+        .map_or_else(
+            || "aqui no servidor".to_owned(),
+            |id| format!("no canal <#{id}>"),
+        );
     format!(
         "Para se alistar, sua conta ROBLOX precisa estar verificada pelo **Bloxlink**.\n\n\
-         **1.** Digite `/verify` aqui no servidor (comando do Bloxlink) e clique no link que ele mandar.\n\
+         **1.** Digite `/verify` {verify_in} (comando do Bloxlink) e clique no link que ele mandar.\n\
          **2.** Entre na sua conta ROBLOX e confirme. Se preferir, faça direto em https://blox.link/verify\n\
          **3.** Espere receber o cargo de verificado (se demorar, rode `/verify` de novo).\n\
          **4.** Volte em {channel} e use `/alistar-se`.\n\n\

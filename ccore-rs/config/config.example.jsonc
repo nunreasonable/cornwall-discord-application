@@ -26,6 +26,8 @@
     // e quem escreve no canal de alistamento sem o cargo recebe o passo a passo
     // (pergunta tipo "como?" tambem). Vazio: desligado.
     "bloxlinkVerifiedRoleIds": [],
+    // Canal do /verify do Bloxlink, citado no passo a passo. null: "aqui no servidor".
+    "bloxlinkVerifyChannelId": null,
     // CSV publicado de cada aba. promotions: mostra "antiga -> nova".
     "spreadsheetInfoTabs": [
         // { "name": "Efetivo", "csvUrl": "https://docs.google.com/...", "promotions": false }

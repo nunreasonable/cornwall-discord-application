@@ -33,6 +33,8 @@ pub struct Config {
     /// /alistar-se exige um deles e o canal de alistamento orienta quem nao tem.
     #[serde(default)]
     pub bloxlink_verified_role_ids: Vec<u64>,
+    /// Canal onde se roda o /verify do Bloxlink; aparece no passo a passo.
+    pub bloxlink_verify_channel_id: Option<u64>,
     #[serde(default)]
     pub spreadsheet_info_tabs: Vec<SpreadsheetTab>,
     pub audit: Option<AuditConfig>,
