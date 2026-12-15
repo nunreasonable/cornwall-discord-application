@@ -1,0 +1,46 @@
+#!/sbin/openrc-run
+# Modelo local do ccore (llama.cpp), como servico de USUARIO do OpenRC: o
+# proprio bot liga e desliga com `rc-service --user ccore-llm start|stop`, sem
+# sudo. Fica fora de todo runlevel: sobe so quando um comando pede.
+# Teto: ~5 GB de VRAM (o bot confere e derruba se passar). Ajustes em
+# ~/.config/rc/conf.d/ccore-llm (model, gpu_layers, ctx).
+description="ccore - modelo local (llama.cpp), liga sob demanda"
+supervisor=supervise-daemon
+llama_dir="${llama_dir:-${HOME}/.local/opt/llama.cpp/current}"
+command="${llama_dir}/llama-server"
+api_key_file="${api_key_file:-${HOME}/.config/ccore-llm/api-key}"
+model="${model:-${HOME}/.local/share/ccore-llm/models/Qwen3.5-9B-Q4_K_M.gguf}"
+# Este llama.cpp so tem CPU, entao 0. Com um build CUDA, ~24 camadas cabem
+# em 5 GB (o bot derruba o modelo se passar de maxVramMib).
+gpu_layers="${gpu_layers:-0}"
+ctx="${ctx:-8192}"
+state_dir="${HOME}/.local/state/ccore-llm"
+# So no loopback e com a chave: sem --api-key-file qualquer processo local
+# usaria o modelo.
+command_args="-m ${model} --alias ccore --host 127.0.0.1 --port 9931
+	--api-key-file ${api_key_file}
+	-ngl ${gpu_layers} -c ${ctx} -np 2 -fa on --reasoning off"
+output_log="${state_dir}/llm.log"
+error_log="${state_dir}/llm.log"
+respawn_max=0
+retry="SIGTERM/20/SIGKILL/5"
+# Roda na CPU (este llama.cpp nao tem CUDA): prioridade minima, pra nao
+# disputar com audio e jogo.
+supervise_daemon_args="--env LD_LIBRARY_PATH=${llama_dir} --nicelevel 19 --ionice 3"
+umask=077
+
+start_pre() {
+	checkpath -d -m 0700 "${state_dir}"
+	if [ ! -s "${model}" ]; then
+		eerror "Modelo nao encontrado: ${model}"
+		return 1
+	fi
+	if [ ! -s "${api_key_file}" ]; then
+		eerror "Falta a chave em ${api_key_file}."
+		return 1
+	fi
+	[ "$(stat -c %a "${api_key_file}")" = 600 ] || {
+		eerror "${api_key_file} precisa estar em 0600."
+		return 1
+	}
+}

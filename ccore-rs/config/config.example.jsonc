@@ -115,7 +115,20 @@
         "cooldownSeconds": 20,
         "idleOffMinutes": 30,
         "maxTokens": 400,
-        "history": 8
+        "history": 8,
+        // Conversa por mencao (e a Sol). false: a IA so atende os comandos.
+        "chat": false,
+        // Comando que precisa da IA liga o modelo sozinho e espera carregar.
+        "onDemand": true,
+        // Teto de VRAM do llama-server em MiB; passou, o bot desliga. 0: sem teto.
+        "maxVramMib": 5120,
+        // Jogo aberto no PC (Steam, Proton/Wine, gamescope) derruba o modelo.
+        "gameWatch": true,
+        // Outros processos (o nome curto, de /proc/<pid>/comm) que contam como jogo.
+        "gameProcesses": [],
+        // Servico que roda o modelo: servico de usuario do OpenRC
+        // (deploy: ~/.config/rc/init.d/ccore-llm) ou unit de usuario do systemd.
+        "service": "ccore-llm"
     },
 
     // Moderacao de perfil em background (ccore-vision em deploy/openrc). Texto
