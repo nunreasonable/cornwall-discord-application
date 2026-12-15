@@ -93,6 +93,18 @@ pub async fn alistar_se(ctx: Context<'_>) -> Result<(), Error> {
         .await;
     }
 
+    // Sem a verificacao do Bloxlink, nenhuma tentativa passa daqui.
+    if crate::verify_gate::enabled(config)
+        && !crate::verify_gate::is_verified(config, &target.roles)
+    {
+        return deny(
+            ctx,
+            crate::verify_gate::VERIFY_TITLE,
+            crate::verify_gate::verify_text(config),
+        )
+        .await;
+    }
+
     let prefix = ctx.id().to_string();
     let handle = ctx.send(form(&prefix)).await?;
     let sctx = ctx.serenity_context();

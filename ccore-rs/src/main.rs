@@ -29,6 +29,7 @@ mod staff;
 mod status;
 mod terminal;
 mod tts;
+mod verify_gate;
 
 use std::{
     collections::HashMap,

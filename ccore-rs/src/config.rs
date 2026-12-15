@@ -29,6 +29,10 @@ pub struct Config {
     pub roblox_enlist_channel_id: Option<u64>,
     #[serde(default)]
     pub roblox_enlist_blocked_role_ids: Vec<u64>,
+    /// Cargos que o Bloxlink da a quem verificou a conta. Com algum, o
+    /// /alistar-se exige um deles e o canal de alistamento orienta quem nao tem.
+    #[serde(default)]
+    pub bloxlink_verified_role_ids: Vec<u64>,
     #[serde(default)]
     pub spreadsheet_info_tabs: Vec<SpreadsheetTab>,
     pub audit: Option<AuditConfig>,

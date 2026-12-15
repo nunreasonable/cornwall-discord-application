@@ -72,6 +72,8 @@ pub async fn handle(
         blacklist.handle(ctx, msg).await;
     }
 
+    crate::verify_gate::on_message(ctx, msg, &data.config).await;
+
     crate::tts::on_message(ctx, msg, &data.config.prefix).await;
 
     if let Some(llm) = &data.llm {

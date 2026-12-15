@@ -22,6 +22,10 @@
     // O /alistar-se so roda neste canal, e quem tem um destes cargos e recusado.
     "robloxEnlistChannelId": null,
     "robloxEnlistBlockedRoleIds": [],
+    // Cargos de verificado do Bloxlink. Com algum, o /alistar-se exige um deles
+    // e quem escreve no canal de alistamento sem o cargo recebe o passo a passo
+    // (pergunta tipo "como?" tambem). Vazio: desligado.
+    "bloxlinkVerifiedRoleIds": [],
     // CSV publicado de cada aba. promotions: mostra "antiga -> nova".
     "spreadsheetInfoTabs": [
         // { "name": "Efetivo", "csvUrl": "https://docs.google.com/...", "promotions": false }
