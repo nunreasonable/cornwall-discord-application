@@ -173,8 +173,18 @@ impl Llm {
         }
         let name = self.config.service.trim_end_matches(".service");
         let rc_verb = if verb == "is-active" { "status" } else { verb };
+        // Sob o supervise-daemon o bot nao herda XDG_RUNTIME_DIR, e sem ele o
+        // modo usuario do OpenRC recusa.
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| {
+                use std::os::unix::fs::MetadataExt;
+                let uid = std::fs::metadata("/proc/self").map_or(0, |m| m.uid());
+                std::ffi::OsString::from(format!("/run/user/{uid}"))
+            });
         let output = Command::new("rc-service")
             .args(["--user", name, rc_verb])
+            .env("XDG_RUNTIME_DIR", runtime)
             .output()
             .await
             .map_err(|e| format!("nao consegui rodar o rc-service: {e}"))?;
