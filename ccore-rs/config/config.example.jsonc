@@ -28,6 +28,16 @@
     "bloxlinkVerifiedRoleIds": [],
     // Canal do /verify do Bloxlink, citado no passo a passo. null: "aqui no servidor".
     "bloxlinkVerifyChannelId": null,
+    // /aplicar-promocoes (so staff): le o canal desde a ultima execucao. Cada
+    // secao "Patente:" seguida de linhas so com mencoes promove quem tem uma
+    // patente abaixo (e tira as de baixo). Mencao no meio de texto nao vale.
+    // rankRoleIds: da mais baixa pra mais alta. seniorRoleIds: acima de todas
+    // (quem tem e ignorado; o bot nunca aplica).
+    "promotion": {
+        "channelId": 0,
+        "rankRoleIds": [],
+        "seniorRoleIds": []
+    },
     // CSV publicado de cada aba. promotions: mostra "antiga -> nova".
     "spreadsheetInfoTabs": [
         // { "name": "Efetivo", "csvUrl": "https://docs.google.com/...", "promotions": false }

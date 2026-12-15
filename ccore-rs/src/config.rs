@@ -5,6 +5,18 @@ use serde::{Deserialize, Deserializer};
 
 const CONFIG_PATH: &str = "config/config.jsonc";
 
+/// /aplicar-promocoes: le o canal de promocoes e aplica as patentes.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PromotionConfig {
+    pub channel_id: u64,
+    /// Patentes que o comando aplica, da mais baixa para a mais alta. O
+    /// titulo de uma secao tem que ser o nome de uma delas.
+    pub rank_role_ids: Vec<u64>,
+    /// Patentes acima de todas (oficiais): quem tem e ignorado; nunca aplicadas.
+    pub senior_role_ids: Vec<u64>,
+}
+
 /// So os campos que a parte ja portada usa. O serde ignora as outras chaves,
 /// entao o mesmo config.jsonc do bot em C# continua valido aqui.
 #[derive(Deserialize)]
@@ -35,6 +47,7 @@ pub struct Config {
     pub bloxlink_verified_role_ids: Vec<u64>,
     /// Canal onde se roda o /verify do Bloxlink; aparece no passo a passo.
     pub bloxlink_verify_channel_id: Option<u64>,
+    pub promotion: Option<PromotionConfig>,
     #[serde(default)]
     pub spreadsheet_info_tabs: Vec<SpreadsheetTab>,
     pub audit: Option<AuditConfig>,

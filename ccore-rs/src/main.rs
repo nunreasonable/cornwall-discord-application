@@ -19,6 +19,7 @@ mod local;
 mod log_buffer;
 mod moderation;
 mod paginate;
+mod promotion;
 mod random;
 mod regiment;
 mod reply;

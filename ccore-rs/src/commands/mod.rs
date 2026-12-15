@@ -12,6 +12,7 @@ pub mod massdm;
 mod messages;
 mod moderation;
 mod ping;
+mod promotions;
 mod regiment;
 mod robloxenlist;
 mod tts;
@@ -50,6 +51,7 @@ pub fn all() -> Vec<poise::Command<Data, Error>> {
         ai::desempenho(),
         ai::anuncio(),
         moderation::moderacao(),
+        promotions::aplicar_promocoes(),
     ];
     commands.extend(audit::all());
     commands
