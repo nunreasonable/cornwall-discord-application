@@ -11,6 +11,7 @@ mod dm;
 mod embeds;
 mod enlistment;
 mod events;
+mod gpu_guard;
 mod http;
 mod live_log;
 mod llm;
@@ -155,6 +156,7 @@ async fn main() -> Result<(), Error> {
                     local::init().await;
                     llm.resume_if_running().await;
                     llm.spawn_idle_watch();
+                    llm.spawn_gpu_watch();
                     info!("ia local configurada");
                 }
 

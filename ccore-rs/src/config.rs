@@ -204,6 +204,30 @@ pub struct LlmConfig {
     /// desliga isso.
     #[serde(default)]
     pub sol_prompt_files: Vec<String>,
+    /// Conversa por mencao (e a Sol). Desligada: a IA so atende comandos.
+    #[serde(default)]
+    pub chat: bool,
+    /// Comando que precisa da IA liga o modelo sozinho e espera carregar.
+    #[serde(default = "yes")]
+    pub on_demand: bool,
+    /// Teto de VRAM do modelo, em MiB; passou, desliga. 0: sem teto.
+    #[serde(default = "five_gib")]
+    pub max_vram_mib: u64,
+    /// Jogo aberto no PC derruba o modelo e impede ligar ate fechar.
+    #[serde(default = "yes")]
+    pub game_watch: bool,
+    /// Nomes de processo (o `comm`) que contam como jogo, alem dos que o
+    /// vigia ja reconhece (Steam, Proton/Wine, gamescope).
+    #[serde(default)]
+    pub game_processes: Vec<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn five_gib() -> u64 {
+    5120
 }
 
 impl std::fmt::Debug for LlmConfig {

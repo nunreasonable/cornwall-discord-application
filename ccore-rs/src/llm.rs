@@ -2,10 +2,11 @@
 //! dele) usando um modelo que roda nesta maquina (llama.cpp, ccore-llm.service).
 //!
 //! Desligada por padrao, sempre: o bot sobe com ela desligada e o servico do
-//! modelo nao tem [Install], entao nao sobe no boot. So um operador liga, com
+//! modelo nao sobe no boot. Liga quando um comando precisa (`onDemand`) ou com
 //! "-ia on"; "-ia off" ou o tempo sem uso desligam. Se o bot reiniciar com o
 //! modelo rodando, ela continua ligada. Desligada, o modelo nao ocupa placa nem
-//! RAM.
+//! RAM. Jogo aberto no PC derruba o modelo, e ele nunca passa de `maxVramMib`
+//! (ver `gpu_guard`). A conversa por mencao so existe com `chat` ligado.
 
 use std::{
     collections::HashMap,
@@ -31,6 +32,12 @@ use crate::{
 
 /// O modelo leva um tempo para carregar; antes disso o servidor responde 503.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// Ligado por um comando, o modelo tem esse tempo para ficar pronto.
+const LOAD_WAIT: Duration = Duration::from_secs(180);
+/// Intervalo do vigia de jogo e de VRAM.
+const GPU_WATCH_EVERY: Duration = Duration::from_secs(10);
+/// Nome do processo do modelo, para achar a VRAM dele no nvidia-smi.
+const SERVER_COMM: &str = "llama-server";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 /// Resposta do Discord tem teto de 2000; sobra margem para o aviso de corte.
 const MAX_REPLY: usize = 1900;
@@ -56,12 +63,16 @@ struct State {
     /// Ultimo id_task visto no /slots. O modelo e dividido com o Sollarety:
     /// se o numero andou, alguem usou, mesmo que nao tenha sido este bot.
     server_tasks: Option<i64>,
+    /// Jogo aberto agora no PC (o vigia atualiza).
+    game: Option<String>,
 }
 
 pub struct Llm {
     config: LlmConfig,
     enabled: AtomicBool,
     state: Mutex<State>,
+    /// Um comando de cada vez sobe o modelo.
+    starting: tokio::sync::Mutex<()>,
     /// Cliente proprio: o do bot recusa 127.0.0.1 de proposito (redirect ou
     /// config adulterado nao podem levar o bot a servicos internos). Aqui o
     /// endereco local e exatamente o alvo, e vem do config.
@@ -127,6 +138,7 @@ impl Llm {
             config,
             enabled: AtomicBool::new(false),
             state: Mutex::default(),
+            starting: tokio::sync::Mutex::new(()),
             http,
         })
     }
@@ -139,24 +151,173 @@ impl Llm {
         self.config.operator_user_ids.contains(&user)
     }
 
-    async fn systemctl(&self, verb: &str) -> Result<String, String> {
-        let output = Command::new("systemctl")
-            .args(["--user", verb, &self.config.service])
+    /// Controla o servico do modelo: servico de usuario do OpenRC
+    /// (`rc-service --user`) ou, onde houver systemd, a unit de usuario.
+    /// "is-active" devolve "active" ou outra coisa, nunca erro.
+    async fn service(&self, verb: &str) -> Result<String, String> {
+        let systemd = ["/usr/bin/systemctl", "/bin/systemctl"]
+            .iter()
+            .any(|p| std::path::Path::new(p).exists());
+        if systemd {
+            let output = Command::new("systemctl")
+                .args(["--user", verb, &self.config.service])
+                .output()
+                .await
+                .map_err(|e| format!("nao consegui rodar o systemctl: {e}"))?;
+            let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            return if output.status.success() || verb == "is-active" {
+                Ok(text)
+            } else {
+                Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+            };
+        }
+        let name = self.config.service.trim_end_matches(".service");
+        let rc_verb = if verb == "is-active" { "status" } else { verb };
+        let output = Command::new("rc-service")
+            .args(["--user", name, rc_verb])
             .output()
             .await
-            .map_err(|e| format!("nao consegui rodar o systemctl: {e}"))?;
-        let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        if output.status.success() || verb == "is-active" {
-            Ok(text)
-        } else {
-            Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+            .map_err(|e| format!("nao consegui rodar o rc-service: {e}"))?;
+        if verb == "is-active" {
+            return Ok(if output.status.success() {
+                "active"
+            } else {
+                "inactive"
+            }
+            .to_owned());
         }
+        if output.status.success() {
+            Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        } else {
+            let err = String::from_utf8_lossy(&output.stderr);
+            let out = String::from_utf8_lossy(&output.stdout);
+            Err(format!("{} {}", out.trim(), err.trim()).trim().to_owned())
+        }
+    }
+
+    /// O jogo aberto agora, se o vigia viu algum.
+    pub fn game(&self) -> Option<String> {
+        lock(&self.state).game.clone()
+    }
+
+    pub fn chat_enabled(&self) -> bool {
+        self.config.chat
+    }
+
+    /// Um comando pode usar a IA agora (ligada, ou ligavel sob demanda)?
+    pub fn usable(&self) -> Result<(), AskError> {
+        if self.game().is_some() {
+            return Err(AskError::Game);
+        }
+        if self.is_enabled() || self.config.on_demand {
+            Ok(())
+        } else {
+            Err(AskError::Disabled)
+        }
+    }
+
+    async fn server_ready(&self) -> bool {
+        let base = self.config.base_url.trim_end_matches('/');
+        self.http
+            .get(format!("{base}/health"))
+            .timeout(PROBE_TIMEOUT)
+            .send()
+            .await
+            .is_ok_and(|r| r.status().is_success())
+    }
+
+    /// Passou do teto de VRAM: desliga. true se derrubou.
+    async fn enforce_vram(&self) -> bool {
+        let max = self.config.max_vram_mib;
+        if max == 0 {
+            return false;
+        }
+        match crate::gpu_guard::vram_of(SERVER_COMM).await {
+            Some(used) if used > max => {
+                warn!("ia local: usou {used} MiB de VRAM, o teto e {max}; desligando");
+                if let Err(cause) = self.turn_off("passou do teto de VRAM").await {
+                    warn!("ia local: nao consegui desligar o servico: {cause}");
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Liga o modelo se preciso (sob demanda) e espera ficar pronto.
+    pub async fn ensure_on(&self) -> Result<(), AskError> {
+        self.usable()?;
+        let _one = self.starting.lock().await;
+        if !self.is_enabled()
+            && let Err(cause) = self.turn_on("comando").await
+        {
+            warn!("ia local: nao consegui ligar o modelo: {cause}");
+            return Err(AskError::Failed);
+        }
+        let deadline = Instant::now() + LOAD_WAIT;
+        while !self.server_ready().await {
+            if self.game().is_some() {
+                return Err(AskError::Game);
+            }
+            if !self.is_enabled() {
+                return Err(AskError::Failed);
+            }
+            if Instant::now() >= deadline {
+                return Err(AskError::Loading);
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+        if self.enforce_vram().await {
+            return Err(AskError::Failed);
+        }
+        Ok(())
+    }
+
+    /// A cada 10 s: jogo aberto derruba o modelo; VRAM acima do teto tambem.
+    pub fn spawn_gpu_watch(self: &Arc<Self>) {
+        if !self.config.game_watch && self.config.max_vram_mib == 0 {
+            return;
+        }
+        let llm = Arc::clone(self);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(GPU_WATCH_EVERY).await;
+                let game = if llm.config.game_watch {
+                    let extra = llm.config.game_processes.clone();
+                    tokio::task::spawn_blocking(move || crate::gpu_guard::game_running(&extra))
+                        .await
+                        .ok()
+                        .flatten()
+                } else {
+                    None
+                };
+                let was = std::mem::replace(&mut lock(&llm.state).game, game.clone());
+                if let Some(name) = &game {
+                    if was.is_none() {
+                        info!("ia local: jogo aberto ({name}), a IA fica desligada ate fechar");
+                    }
+                    let running = llm.is_enabled()
+                        || llm.service("is-active").await.is_ok_and(|s| s == "active");
+                    if running && let Err(cause) = llm.turn_off("jogo aberto").await {
+                        warn!("ia local: nao consegui desligar o servico: {cause}");
+                    }
+                } else if was.is_some() {
+                    info!("ia local: jogo fechado, a IA pode ligar de novo");
+                }
+                if llm.is_enabled() {
+                    llm.enforce_vram().await;
+                }
+            }
+        });
     }
 
     /// Sobe o servico do modelo e passa a responder. O modelo termina de
     /// carregar sozinho; ate la, quem pingar recebe "ainda carregando".
     pub async fn turn_on(&self, by: &str) -> Result<(), String> {
-        self.systemctl("start").await?;
+        if let Some(game) = self.game() {
+            return Err(format!("tem jogo aberto no PC ({game})"));
+        }
+        self.service("start").await?;
         self.enabled.store(true, Ordering::Relaxed);
         let mut state = lock(&self.state);
         state.enabled_by = Some(by.to_owned());
@@ -169,11 +330,7 @@ impl Llm {
     /// Bot reiniciado com o modelo rodando: alguem ligou e ninguem desligou,
     /// entao a IA continua ligada.
     pub async fn resume_if_running(&self) {
-        if self
-            .systemctl("is-active")
-            .await
-            .is_ok_and(|s| s == "active")
-        {
+        if self.service("is-active").await.is_ok_and(|s| s == "active") {
             self.enabled.store(true, Ordering::Relaxed);
             let mut state = lock(&self.state);
             state.enabled_by = Some("antes do reinício do bot".to_owned());
@@ -188,14 +345,11 @@ impl Llm {
         self.enabled.store(false, Ordering::Relaxed);
         lock(&self.state).enabled_by = None;
         info!("ia local desligada: {why}");
-        self.systemctl("stop").await.map(|_| ())
+        self.service("stop").await.map(|_| ())
     }
 
     pub async fn health(&self) -> Health {
-        let service_active = self
-            .systemctl("is-active")
-            .await
-            .is_ok_and(|s| s == "active");
+        let service_active = self.service("is-active").await.is_ok_and(|s| s == "active");
         let base = self.config.base_url.trim_end_matches('/');
         let server_ready = service_active
             && self
@@ -542,9 +696,7 @@ impl Llm {
         max_tokens: u32,
         json_schema: Option<serde_json::Value>,
     ) -> Result<String, AskError> {
-        if !self.is_enabled() {
-            return Err(AskError::Disabled);
-        }
+        self.ensure_on().await?;
         let structured = json_schema.is_some();
         let messages = vec![
             json!({ "role": "system", "content": system }),
@@ -717,6 +869,8 @@ pub enum AskError {
     Disabled,
     Loading,
     Failed,
+    /// Jogo aberto no PC: a placa e do jogo.
+    Game,
 }
 
 impl AskError {
@@ -725,6 +879,9 @@ impl AskError {
             Self::Disabled => "A IA local está desligada.",
             Self::Loading => "O modelo ainda está carregando, tenta daqui a pouco.",
             Self::Failed => "A IA não conseguiu responder agora.",
+            Self::Game => {
+                "A IA fica desligada enquanto tem jogo aberto no PC do bot. Tenta mais tarde."
+            }
         }
     }
 }
@@ -842,6 +999,14 @@ mod tests {
     }
 
     #[test]
+    fn padroes_da_ia_restrita() {
+        let config: LlmConfig = serde_json::from_str("{}").unwrap();
+        assert!(!config.chat, "conversa desligada por padrao");
+        assert!(config.on_demand && config.game_watch);
+        assert_eq!(config.max_vram_mib, 5120);
+    }
+
+    #[test]
     fn intervalo_dos_comandos_por_pessoa() {
         let config: LlmConfig = serde_json::from_str(r#"{"operatorUserIds":[7]}"#).unwrap();
         let llm = Llm::new(config);
@@ -856,9 +1021,14 @@ mod tests {
 
     #[tokio::test]
     async fn ask_desligada_nao_chama_o_servidor() {
-        let config: LlmConfig = serde_json::from_str("{}").unwrap();
+        let config: LlmConfig = serde_json::from_str(r#"{"onDemand":false}"#).unwrap();
         let llm = Llm::new(config);
         assert_eq!(llm.ask("s", "u", 10, None).await, Err(AskError::Disabled));
+        // Sob demanda, mas com jogo aberto: nem tenta ligar.
+        let llm = Llm::new(serde_json::from_str("{}").unwrap());
+        lock(&llm.state).game = Some("eldenring.exe".to_owned());
+        assert_eq!(llm.ask("s", "u", 10, None).await, Err(AskError::Game));
+        assert!(llm.turn_on("teste").await.is_err());
         assert_eq!(
             AskError::Loading.user_message(),
             "O modelo ainda está carregando, tenta daqui a pouco."

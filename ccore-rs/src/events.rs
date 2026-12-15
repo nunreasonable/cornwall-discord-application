@@ -76,7 +76,8 @@ pub async fn handle(
 
     crate::tts::on_message(ctx, msg, &data.config.prefix).await;
 
-    if let Some(llm) = &data.llm {
+    // Conversa so com `llm.chat` ligado; os comandos de IA nao passam por aqui.
+    if let Some(llm) = data.llm.as_ref().filter(|l| l.chat_enabled()) {
         #[cfg(ccore_local)]
         if crate::local::on_message(ctx, msg, llm).await {
             return Ok(());

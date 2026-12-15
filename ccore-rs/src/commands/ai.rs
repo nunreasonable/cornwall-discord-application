@@ -48,8 +48,11 @@ fn no_pings() -> serenity::CreateAllowedMentions {
 /// A IA pronta para uso, ou a frase para quem chamou o comando.
 fn ready(ctx: Context<'_>) -> Result<Arc<Llm>, &'static str> {
     match ctx.data().llm.as_ref() {
-        Some(llm) if llm.is_enabled() => Ok(llm.clone()),
-        _ => Err(AskError::Disabled.user_message()),
+        Some(llm) => llm
+            .usable()
+            .map(|()| llm.clone())
+            .map_err(AskError::user_message),
+        None => Err(AskError::Disabled.user_message()),
     }
 }
 
