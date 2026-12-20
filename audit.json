@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "lastUpdatedUtc": "2026-12-18T18:15:32.074525737Z",
+  "lastUpdatedUtc": "2026-12-18T21:46:38.062767299Z",
   "appliedBatchIds": [
     "a4cb75e51b0c",
     "42b768c8e60a",
@@ -37,7 +37,8 @@
     "15f3959665002082",
     "15f3d37f40c0207b",
     "15f8ca55ac022014",
-    "15fa1411b4821085"
+    "15fa1411b4821085",
+    "15fb8c69d202206e"
   ],
   "entries": [
     {
@@ -58,10 +59,10 @@
     },
     {
       "username": "WalkerOdebrecht",
-      "kills": 2364,
-      "deaths": 1953,
-      "assists": 701,
-      "battles": 43,
+      "kills": 2434,
+      "deaths": 2019,
+      "assists": 728,
+      "battles": 44,
       "rank": "Corporal"
     },
     {
@@ -74,10 +75,10 @@
     },
     {
       "username": "RafaOdebrecht",
-      "kills": 8911,
-      "deaths": 8830,
-      "assists": 2648,
-      "battles": 205,
+      "kills": 8945,
+      "deaths": 8888,
+      "assists": 2653,
+      "battles": 206,
       "rank": "Ensign"
     },
     {
@@ -138,10 +139,10 @@
     },
     {
       "username": "Brunoalexandrino",
-      "kills": 4162,
-      "deaths": 4100,
-      "assists": 852,
-      "battles": 121,
+      "kills": 4212,
+      "deaths": 4153,
+      "assists": 872,
+      "battles": 122,
       "rank": "Corporal"
     },
     {
@@ -266,10 +267,10 @@
     },
     {
       "username": "XequeOdebrecht",
-      "kills": 2206,
-      "deaths": 3042,
-      "assists": 727,
-      "battles": 75,
+      "kills": 2227,
+      "deaths": 3087,
+      "assists": 732,
+      "battles": 76,
       "rank": "Quartermaster-Serjeant"
     },
     {
@@ -378,10 +379,10 @@
     },
     {
       "username": "chebobful",
-      "kills": 4165,
-      "deaths": 4892,
-      "assists": 1980,
-      "battles": 122,
+      "kills": 4188,
+      "deaths": 4928,
+      "assists": 1983,
+      "battles": 123,
       "rank": "Merc"
     },
     {
@@ -418,18 +419,18 @@
     },
     {
       "username": "NoahOdebrecht",
-      "kills": 4341,
-      "deaths": 4134,
-      "assists": 1555,
-      "battles": 96,
+      "kills": 4393,
+      "deaths": 4197,
+      "assists": 1576,
+      "battles": 97,
       "rank": "Serjeant Major"
     },
     {
       "username": "LorecoOdebrecht",
-      "kills": 1925,
-      "deaths": 2316,
-      "assists": 679,
-      "battles": 53,
+      "kills": 1978,
+      "deaths": 2379,
+      "assists": 692,
+      "battles": 54,
       "rank": "Serjeant"
     },
     {
@@ -474,10 +475,10 @@
     },
     {
       "username": "WesterWaltz",
-      "kills": 2077,
-      "deaths": 0,
-      "assists": 647,
-      "battles": 47,
+      "kills": 2131,
+      "deaths": 55,
+      "assists": 670,
+      "battles": 48,
       "rank": "Merc"
     },
     {
@@ -610,10 +611,10 @@
     },
     {
       "username": "diogo_eduardo101",
-      "kills": 800,
-      "deaths": 671,
-      "assists": 212,
-      "battles": 18,
+      "kills": 850,
+      "deaths": 720,
+      "assists": 248,
+      "battles": 19,
       "rank": "Kingsman"
     },
     {
@@ -866,10 +867,10 @@
     },
     {
       "username": "gabpercruz",
-      "kills": 21,
-      "deaths": 42,
-      "assists": 9,
-      "battles": 1,
+      "kills": 46,
+      "deaths": 83,
+      "assists": 22,
+      "battles": 2,
       "rank": "Fencible"
     },
     {
@@ -1034,10 +1035,10 @@
     },
     {
       "username": "dinistv22",
-      "kills": 1041,
-      "deaths": 1401,
-      "assists": 414,
-      "battles": 30,
+      "kills": 1077,
+      "deaths": 1452,
+      "assists": 421,
+      "battles": 31,
       "rank": "Lance Corporal"
     },
     {
@@ -1050,10 +1051,10 @@
     },
     {
       "username": "Miiiguell005",
-      "kills": 650,
-      "deaths": 1084,
-      "assists": 247,
-      "battles": 25,
+      "kills": 689,
+      "deaths": 1148,
+      "assists": 272,
+      "battles": 26,
       "rank": "Lance Corporal"
     },
     {
@@ -1402,18 +1403,18 @@
     },
     {
       "username": "jubileulandia",
-      "kills": 275,
-      "deaths": 306,
-      "assists": 32,
-      "battles": 9,
+      "kills": 314,
+      "deaths": 350,
+      "assists": 39,
+      "battles": 10,
       "rank": "Private"
     },
     {
       "username": "oofg4mes_YT",
-      "kills": 541,
-      "deaths": 777,
-      "assists": 120,
-      "battles": 17,
+      "kills": 581,
+      "deaths": 822,
+      "assists": 137,
+      "battles": 18,
       "rank": "Kingsman"
     },
     {
@@ -1522,10 +1523,10 @@
     },
     {
       "username": "Felipekvsc",
-      "kills": 252,
-      "deaths": 286,
-      "assists": 98,
-      "battles": 7,
+      "kills": 307,
+      "deaths": 346,
+      "assists": 121,
+      "battles": 8,
       "rank": "Private"
     },
     {
@@ -1562,9 +1563,9 @@
     },
     {
       "username": "awwnzia",
-      "kills": 170,
-      "deaths": 139,
-      "assists": 38,
+      "kills": 215,
+      "deaths": 182,
+      "assists": 60,
       "battles": 2,
       "rank": "Fencible"
     },
@@ -1611,9 +1612,9 @@
     {
       "username": "reuloa",
       "kills": 91,
-      "deaths": 48,
+      "deaths": 0,
       "assists": 35,
-      "battles": 1,
+      "battles": 0,
       "rank": "Merc"
     },
     {
@@ -1623,6 +1624,38 @@
       "assists": 18,
       "battles": 0,
       "rank": "Merc"
+    },
+    {
+      "username": "Davizinhooh12",
+      "kills": 35,
+      "deaths": 47,
+      "assists": 13,
+      "battles": 1,
+      "rank": ""
+    },
+    {
+      "username": "TIAGO2101",
+      "kills": 59,
+      "deaths": 42,
+      "assists": 21,
+      "battles": 1,
+      "rank": ""
+    },
+    {
+      "username": "YuriKaminari",
+      "kills": 39,
+      "deaths": 62,
+      "assists": 20,
+      "battles": 1,
+      "rank": ""
+    },
+    {
+      "username": "Sheldon_top",
+      "kills": 79,
+      "deaths": 52,
+      "assists": 36,
+      "battles": 1,
+      "rank": ""
     }
   ],
   "localOnlyBatches": [
