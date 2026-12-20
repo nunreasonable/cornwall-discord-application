@@ -1,0 +1,194 @@
+{
+  "batches": [
+    {
+      "batchId": "15fb8c69d202206e",
+      "createdUtc": "2026-12-20T01:06:26.772375543Z",
+      "submittedByUserId": 832664540075655178,
+      "submittedByUsername": "funkynoah",
+      "entries": [
+        {
+          "username": "oofg4mes_YT",
+          "kills": 40,
+          "deaths": 45,
+          "assists": 17,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Felipekvsc",
+          "kills": 55,
+          "deaths": 60,
+          "assists": 23,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "XequeOdebrecht",
+          "kills": 21,
+          "deaths": 45,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Miiiguell005",
+          "kills": 39,
+          "deaths": 64,
+          "assists": 25,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Davizinhooh12",
+          "kills": 35,
+          "deaths": 47,
+          "assists": 13,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "RafaOdebrecht",
+          "kills": 34,
+          "deaths": 58,
+          "assists": 5,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Brunoalexandrino",
+          "kills": 50,
+          "deaths": 53,
+          "assists": 20,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "awwnzia",
+          "kills": 45,
+          "deaths": 43,
+          "assists": 22,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "TIAGO2101",
+          "kills": 59,
+          "deaths": 42,
+          "assists": 21,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "LorecoOdebrecht",
+          "kills": 53,
+          "deaths": 63,
+          "assists": 13,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "YuriKaminari",
+          "kills": 39,
+          "deaths": 62,
+          "assists": 20,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "chebobful",
+          "kills": 23,
+          "deaths": 36,
+          "assists": 3,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "jubileulandia",
+          "kills": 39,
+          "deaths": 44,
+          "assists": 7,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "Sheldon_top",
+          "kills": 79,
+          "deaths": 52,
+          "assists": 36,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "gabpercruz",
+          "kills": 25,
+          "deaths": 41,
+          "assists": 13,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "dinistv22",
+          "kills": 36,
+          "deaths": 51,
+          "assists": 7,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "diogo_eduardo101",
+          "kills": 50,
+          "deaths": 49,
+          "assists": 36,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "WalkerOdebrecht",
+          "kills": 70,
+          "deaths": 66,
+          "assists": 27,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "NoahOdebrecht",
+          "kills": 52,
+          "deaths": 63,
+          "assists": 21,
+          "battles": 1,
+          "rank": ""
+        },
+        {
+          "username": "WesterWaltz",
+          "kills": 54,
+          "deaths": 55,
+          "assists": 23,
+          "battles": 1,
+          "rank": ""
+        }
+      ],
+      "rawLines": [
+        "oofg4mes_YT 40 45 17",
+        "Felipekvsc 55 60 23",
+        "XequeOdebrecht 21 45 5",
+        "Miiiguell005 39 64 25",
+        "Davizinhooh12 35 47 13",
+        "RafaOdebrecht 34 58 5",
+        "Brunoalexandrino 50 53 20",
+        "awwnzia 45 43 22",
+        "TIAGO2101 59 42 21",
+        "LorecoOdebrecht 53 63 13",
+        "YuriKaminari 39 62 20",
+        "chebobful 23 36 3",
+        "jubileulandia 39 44 7",
+        "Sheldon_top 79 52 36",
+        "gabpercruz 25 41 13",
+        "dinistv22 36 51 7",
+        "diogo_eduardo101 50 49 36",
+        "WalkerOdebrecht 70 66 27",
+        "NoahOdebrecht 52 63 21",
+        "WesterWaltz 54 55 23"
+      ]
+    }
+  ]
+}
