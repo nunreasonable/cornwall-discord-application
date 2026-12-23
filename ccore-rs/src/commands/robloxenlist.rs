@@ -14,11 +14,13 @@ const FORM_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// Respostas fechadas do formulario. O Serenity 0.12 nao tem os radios de modal
 /// do Discord, entao elas vem de menus, antes do modal com os campos de texto.
+/// O recrutador e um menu de usuario do Discord, opcional.
 #[derive(Default)]
 struct Choices {
     language: Option<String>,
     groups: Option<String>,
     social: Option<String>,
+    recruiter: Option<serenity::UserId>,
 }
 
 impl Choices {
@@ -144,6 +146,30 @@ pub async fn alistar_se(ctx: Context<'_>) -> Result<(), Error> {
             continue;
         }
 
+        // min_values 0: limpar o menu manda a lista vazia, e o recrutador some.
+        if let serenity::ComponentInteractionDataKind::UserSelect { values } = &press.data.kind {
+            let picked = values.first().copied();
+            if picked == Some(ctx.author().id) {
+                press
+                    .create_response(
+                        ctx,
+                        serenity::CreateInteractionResponse::Message(
+                            serenity::CreateInteractionResponseMessage::new()
+                                .content("Você não pode ser o seu próprio recrutador. Escolha quem te recrutou ou deixe vazio.")
+                                .ephemeral(true),
+                        ),
+                    )
+                    .await?;
+                choices.recruiter = None;
+                continue;
+            }
+            choices.recruiter = picked;
+            press
+                .create_response(ctx, serenity::CreateInteractionResponse::Acknowledge)
+                .await?;
+            continue;
+        }
+
         if !choices.is_complete() {
             press
                 .create_response(
@@ -169,16 +195,6 @@ pub async fn alistar_se(ctx: Context<'_>) -> Result<(), Error> {
                 .placeholder("Exatamente como aparece. Ex.: RafaOdebrecht")
                 .min_length(1)
                 .max_length(20),
-            )
-            .field(
-                serenity::CreateInputText::new(
-                    serenity::InputTextStyle::Short,
-                    "Quem te recrutou?",
-                    "enlist_recruiter",
-                )
-                .placeholder("Opcional — deixe vazio se não souber")
-                .max_length(60)
-                .required(false),
             );
 
         match press.quick_modal(sctx, modal).await? {
@@ -225,7 +241,13 @@ pub async fn alistar_se(ctx: Context<'_>) -> Result<(), Error> {
         .await?;
         return Ok(());
     }
-    let recruiter = response.inputs[1].trim().to_owned();
+    let recruiter = match choices.recruiter {
+        Some(id) => match id.to_user(ctx).await {
+            Ok(user) => format!("{} ({})", id.mention(), user.name),
+            Err(_) => id.mention().to_string(),
+        },
+        None => String::new(),
+    };
 
     let language = if choices.language.as_deref() == Some("br") {
         "Brasileiro 🇧🇷"
@@ -385,7 +407,7 @@ fn form(prefix: &str) -> CreateReply {
     let yes_no = [("Sim", "sim"), ("Não", "nao")];
 
     CreateReply::default()
-        .content("**Alistamento — 12° Regiment**\nResponda abaixo e clique em Continuar.")
+        .content("**Alistamento — 12° Regiment**\nResponda abaixo e clique em Continuar. Se alguém te recrutou, escolha a pessoa no quarto menu.")
         .ephemeral(true)
         .components(vec![
             select(
@@ -395,6 +417,17 @@ fn form(prefix: &str) -> CreateReply {
             ),
             select("groups", "Pertence a outros grupos ou regimentos?", &yes_no),
             select("social", "Quer o cargo social?", &yes_no),
+            serenity::CreateActionRow::SelectMenu(
+                serenity::CreateSelectMenu::new(
+                    format!("{prefix}:recruiter"),
+                    serenity::CreateSelectMenuKind::User {
+                        default_users: None,
+                    },
+                )
+                .placeholder("Quem te recrutou? (opcional)")
+                .min_values(0)
+                .max_values(1),
+            ),
             serenity::CreateActionRow::Buttons(vec![
                 serenity::CreateButton::new(format!("{prefix}:next"))
                     .label("Continuar")
