@@ -1,16 +1,19 @@
-//! Quem esta na blacklist regimental nao fica com o cargo do 12°. O bot olha
-//! na hora que alguem entra na lista, sempre que um membro com o cargo muda
-//! e numa varredura a cada 15 min, e tira o cargo assim que liga a pessoa a
-//! uma conta barrada.
+//! Quem esta na blacklist do Trello (cards `usernameRoblox-idRoblox` ou
+//! `usernameDiscord-idDiscord`) ou na blacklist regimental nao fica com o
+//! cargo do 12°. O bot olha quando alguem entra na lista regimental, sempre
+//! que um membro com o cargo muda e numa varredura a cada 10 min, e tira o
+//! cargo assim que liga a pessoa a uma conta barrada.
 //!
-//! A blacklist guarda conta ROBLOX, entao o vinculo com o Discord vem de:
+//! O card com id do Discord bate direto. Para conta ROBLOX, o vinculo com o
+//! Discord vem de:
 //! - a conta verificada no alistamento (data/regiment.json);
 //! - o nome no apelido ("[12°] Nome", como o Bloxlink e o alistamento
 //!   deixam), confirmado pelo ID na API do ROBLOX: nome antigo da lista nao
 //!   pega quem herdou o nome;
 //! - o Sollarety, quando a checagem de alt esta ligada.
 //!
-//! Consulta que falha nunca tira cargo: a proxima passada tenta de novo.
+//! A whitelist do quadro vale aqui tambem. Consulta que falha nunca tira
+//! cargo: a proxima passada tenta de novo.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -27,11 +30,30 @@ use tracing::{info, warn};
 
 use crate::{config::Config, embeds::truncate, regiment};
 
-const SWEEP_EVERY: Duration = Duration::from_secs(15 * 60);
+/// O quadro do Trello fica 10 min em cache; olhar mais vezes nao adianta.
+const SWEEP_EVERY: Duration = Duration::from_secs(10 * 60);
 /// Nome que ja foi consultado nao volta a API por este tempo.
 const NAME_TTL: Duration = Duration::from_secs(6 * 3600);
 /// O endpoint de nomes aceita ate 100 por pedido.
 const NAME_BATCH: usize = 100;
+
+/// Por que um membro perde o cargo.
+struct Hit {
+    list: &'static str,
+    /// Para o canal de log, com markdown.
+    account: String,
+    /// Para o registro de auditoria do Discord, sem markdown.
+    audit: String,
+    how: &'static str,
+    reason: Option<String>,
+    card: Option<String>,
+}
+
+struct Pass {
+    names: HashMap<String, u64>,
+    board: Option<Arc<crate::altcheck::trello::Board>>,
+    use_sollarety: bool,
+}
 
 pub struct Guard {
     roles: Vec<serenity::RoleId>,
@@ -127,10 +149,8 @@ pub fn on_member_update(ctx: &serenity::Context, event: &serenity::GuildMemberUp
     let guard = guard.clone();
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let names = guard
-            .resolve(seen.nick.as_deref().and_then(nick_name))
-            .await;
-        guard.check(&ctx, &seen, &names, &mut true).await;
+        let mut pass = guard.pass(seen.nick.as_deref().and_then(nick_name)).await;
+        guard.check(&ctx, &seen, &mut pass).await;
     });
 }
 
@@ -241,73 +261,117 @@ impl Guard {
         found
     }
 
-    /// A conta barrada ligada ao membro e de onde veio o vinculo.
-    async fn find(
-        &self,
-        seen: &Seen,
-        names: &HashMap<String, u64>,
-        use_sollarety: &mut bool,
-    ) -> Option<(regiment::Blocked, &'static str)> {
-        if let Some(entry) = regiment::enlisted_roblox(seen.user.get()).and_then(regiment::blocked)
-        {
-            return Some((entry, "conta verificada no alistamento"));
+    /// Uma passada: os nomes do apelido ja resolvidos e o quadro do Trello
+    /// baixado uma vez so.
+    async fn pass(&self, nicks: impl IntoIterator<Item = String>) -> Pass {
+        let board = match crate::altcheck::get() {
+            Some(alt) => match alt.trello.board().await {
+                Ok(board) => Some(board),
+                Err(cause) => {
+                    warn!("vigia da blacklist: sem o quadro do Trello nesta passada: {cause}");
+                    None
+                }
+            },
+            None => None,
+        };
+        Pass {
+            names: self.resolve(nicks).await,
+            board,
+            use_sollarety: self.sollarety_socket.is_some(),
         }
-        if let Some(entry) = seen
+    }
+
+    /// A conta ROBLOX bate com alguma das listas?
+    fn hit_roblox(pass: &Pass, roblox_id: u64, how: &'static str) -> Option<Hit> {
+        if let Some(entry) = regiment::blocked(roblox_id) {
+            return Some(Hit {
+                list: "blacklist regimental",
+                account: format!(
+                    "conta ROBLOX **{}** (`{}`)",
+                    entry.username, entry.roblox_id
+                ),
+                audit: format!("ROBLOX {} ({})", entry.username, entry.roblox_id),
+                how,
+                reason: entry.reason,
+                card: None,
+            });
+        }
+        let board = pass.board.as_ref()?;
+        if board.whitelisted(roblox_id) {
+            return None;
+        }
+        board.by_roblox(roblox_id).map(|card| Hit {
+            list: "blacklist do Trello",
+            account: format!("conta ROBLOX **{}** (`{roblox_id}`)", card.name),
+            audit: format!("ROBLOX {} ({roblox_id})", card.name),
+            how,
+            reason: None,
+            card: Some(card.url()),
+        })
+    }
+
+    /// O que liga o membro a uma conta barrada, do vinculo mais firme ao mais
+    /// fraco.
+    async fn find(&self, seen: &Seen, pass: &mut Pass) -> Option<Hit> {
+        // O card com o id do Discord nao depende de vinculo nenhum.
+        if let Some(card) = pass
+            .board
+            .as_ref()
+            .and_then(|b| b.by_discord(seen.user.get()))
+        {
+            return Some(Hit {
+                list: "blacklist do Trello",
+                account: format!("conta do Discord **{}** (`{}`)", card.name, seen.user),
+                audit: format!("Discord {} ({})", card.name, seen.user),
+                how: "ID do Discord no card",
+                reason: None,
+                card: Some(card.url()),
+            });
+        }
+        if let Some(hit) = regiment::enlisted_roblox(seen.user.get())
+            .and_then(|id| Self::hit_roblox(pass, id, "conta verificada no alistamento"))
+        {
+            return Some(hit);
+        }
+        if let Some(hit) = seen
             .nick
             .as_deref()
             .and_then(nick_name)
-            .and_then(|name| names.get(&name.to_lowercase()).copied())
-            .and_then(regiment::blocked)
+            .and_then(|name| pass.names.get(&name.to_lowercase()).copied())
+            .and_then(|id| Self::hit_roblox(pass, id, "nome no apelido"))
         {
-            return Some((entry, "nome no apelido"));
+            return Some(hit);
         }
-        if *use_sollarety && let Some(socket) = &self.sollarety_socket {
+        if pass.use_sollarety
+            && let Some(socket) = &self.sollarety_socket
+        {
             match crate::altcheck::links::sollarety(socket, seen.user.get()).await {
-                Ok(Some(id)) => {
-                    if let Some(entry) = regiment::blocked(id) {
-                        return Some((entry, "vínculo do Sollarety"));
-                    }
-                }
+                Ok(Some(id)) => return Self::hit_roblox(pass, id, "vínculo do Sollarety"),
                 Ok(None) => {}
                 Err(cause) => {
                     // Fora do ar uma vez, fora do ar o resto da passada.
                     warn!("vigia da blacklist: Sollarety indisponivel: {cause}");
-                    *use_sollarety = false;
+                    pass.use_sollarety = false;
                 }
             }
         }
         None
     }
 
-    async fn check(
-        &self,
-        ctx: &serenity::Context,
-        seen: &Seen,
-        names: &HashMap<String, u64>,
-        use_sollarety: &mut bool,
-    ) {
-        let Some((entry, how)) = self.find(seen, names, use_sollarety).await else {
+    async fn check(&self, ctx: &serenity::Context, seen: &Seen, pass: &mut Pass) {
+        let Some(hit) = self.find(seen, pass).await else {
             return;
         };
         let busy = || self.busy.lock().unwrap_or_else(|e| e.into_inner());
         if !busy().insert(seen.user) {
             return;
         }
-        self.strip(ctx, seen, &entry, how).await;
+        self.strip(ctx, seen, &hit).await;
         busy().remove(&seen.user);
     }
 
-    async fn strip(
-        &self,
-        ctx: &serenity::Context,
-        seen: &Seen,
-        entry: &regiment::Blocked,
-        how: &str,
-    ) {
-        let reason = format!(
-            "Conta ROBLOX {} ({}) na blacklist regimental",
-            entry.username, entry.roblox_id
-        );
+    async fn strip(&self, ctx: &serenity::Context, seen: &Seen, hit: &Hit) {
+        let reason = format!("{} na {}", hit.audit, hit.list);
         let mut removed = Vec::new();
         let mut failed = Vec::new();
         for &role in self.roles.iter().filter(|r| seen.roles.contains(r)) {
@@ -324,11 +388,10 @@ impl Guard {
             return;
         }
         info!(
-            "vigia da blacklist: {} perdeu {} cargo(s); conta {} ({}) por {how}",
+            "vigia da blacklist: {} perdeu {} cargo(s); {reason}, por {}",
             seen.user,
             removed.len(),
-            entry.username,
-            entry.roblox_id
+            hit.how
         );
         for cause in &failed {
             warn!(
@@ -348,26 +411,29 @@ impl Guard {
         };
         let mut embed = serenity::CreateEmbed::new()
             .title(if failed.is_empty() {
-                "Cargo do 12° removido - blacklist regimental"
+                format!("Cargo do 12° removido - {}", hit.list)
             } else {
-                "Blacklist regimental - cargo do 12° não saiu"
+                format!("{} - cargo do 12° não saiu", hit.list)
             })
             .colour(serenity::Colour::DARK_RED)
             .description(format!(
-                "{} está ligado à conta ROBLOX **{}** (`{}`), que está na blacklist do regimento.",
+                "{} está ligado à {}, que está na {}.",
                 seen.user.mention(),
-                entry.username,
-                entry.roblox_id
+                hit.account,
+                hit.list
             ))
-            .field("Como foi ligado", how, true)
+            .field("Como foi ligado", hit.how, true)
             .timestamp(serenity::Timestamp::now());
         if !removed.is_empty() {
             embed = embed.field("Cargos removidos", roles(&removed), true);
         }
+        if let Some(card) = &hit.card {
+            embed = embed.field("Card", card, false);
+        }
         if !failed.is_empty() {
             embed = embed.field("Falhou", truncate(&failed.join("\n"), 1024), false);
         }
-        if let Some(why) = &entry.reason {
+        if let Some(why) = &hit.reason {
             embed = embed.field("Motivo da blacklist", truncate(why, 1000), false);
         }
         let message = serenity::CreateMessage::new()
@@ -380,9 +446,6 @@ impl Guard {
 
     /// Todos os membros com o cargo, em cada servidor.
     async fn sweep(&self, ctx: &serenity::Context) {
-        if regiment::blocked_list().is_empty() {
-            return;
-        }
         for &guild in &self.guilds {
             let mut holders = Vec::new();
             let mut after: Option<serenity::UserId> = None;
@@ -411,16 +474,15 @@ impl Guard {
                 continue;
             }
 
-            let names = self
-                .resolve(
+            let mut pass = self
+                .pass(
                     holders
                         .iter()
                         .filter_map(|s| s.nick.as_deref().and_then(nick_name)),
                 )
                 .await;
-            let mut use_sollarety = true;
             for seen in &holders {
-                self.check(ctx, seen, &names, &mut use_sollarety).await;
+                self.check(ctx, seen, &mut pass).await;
             }
         }
     }
