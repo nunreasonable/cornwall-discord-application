@@ -1247,6 +1247,7 @@ pub async fn enlist(d: &Dashboard, req: &mut Req) -> Reply {
     }
 
     let applied = enlistment::apply(ctx, guild, &member, config, social_role, None).await;
+    crate::regiment::remember_enlisted(member.user.id.get(), check.user_id);
     let log = enlistment::log_embed(
         ctx,
         &member,

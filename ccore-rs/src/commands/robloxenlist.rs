@@ -313,6 +313,7 @@ pub async fn alistar_se(ctx: Context<'_>) -> Result<(), Error> {
         Some(ctx.channel_id()),
     )
     .await;
+    crate::regiment::remember_enlisted(target.user.id.get(), check.user_id);
 
     let log = enlistment::log_embed(
         sctx,

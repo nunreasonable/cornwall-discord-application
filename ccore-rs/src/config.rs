@@ -55,6 +55,11 @@ pub struct Config {
     pub roblox_enlist_channel_id: Option<u64>,
     #[serde(default)]
     pub roblox_enlist_blocked_role_ids: Vec<u64>,
+    /// Cargos que quem esta na blacklist regimental perde assim que o bot o
+    /// ve com eles. So os do 12°: os de exercito e divisao sao de varios
+    /// regimentos. Vazio, nada e removido.
+    #[serde(default)]
+    pub blacklist_remove_role_ids: Vec<u64>,
     /// Cargos que o Bloxlink da a quem verificou a conta. Com algum, o
     /// /alistar-se exige um deles e o canal de alistamento orienta quem nao tem.
     #[serde(default)]

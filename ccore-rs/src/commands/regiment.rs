@@ -51,6 +51,7 @@ async fn adicionar(
 
     let saved = regiment::block(entry);
     if saved.is_ok() {
+        crate::regiment_guard::wake();
         tracing::info!(
             "blacklist regimental: {} adicionou {username} ({roblox_id})",
             ctx.author().id
@@ -59,7 +60,9 @@ async fn adicionar(
     let embed = match saved {
         Ok(true) => embeds::success(
             "Conta adicionada à blacklist",
-            format!("**{username}** (`{roblox_id}`) não pode mais se alistar no regimento."),
+            format!(
+                "**{username}** (`{roblox_id}`) não pode mais se alistar no regimento. Quem estiver com o cargo do 12° e for ligado a essa conta perde o cargo em instantes, com aviso no canal de log."
+            ),
         ),
         Ok(false) => embeds::success(
             "Conta já estava na blacklist",

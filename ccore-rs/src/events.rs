@@ -23,6 +23,7 @@ pub async fn handle(
         }
         serenity::FullEvent::GuildMemberUpdate { event, .. } => {
             crate::moderation::on_member_update(ctx, event);
+            crate::regiment_guard::on_member_update(ctx, event);
             return Ok(());
         }
         serenity::FullEvent::GuildBanAddition {

@@ -1,8 +1,10 @@
 //! Listas do regimento em data/regiment.json: contas ROBLOX que nao podem se
-//! alistar, quem pediu para nao receber DM do bot e quem o TTS nao le. Arquivo pequeno, lido uma
+//! alistar, a conta ROBLOX com que cada um se alistou, quem pediu para nao
+//! receber DM do bot e quem o TTS nao le. Arquivo pequeno, lido uma
 //! vez e gravado inteiro a cada mudanca.
 
 use std::{
+    collections::BTreeMap,
     path::Path,
     sync::{Mutex, MutexGuard, OnceLock},
 };
@@ -17,6 +19,9 @@ const PATH: &str = "data/regiment.json";
 #[serde(default, rename_all = "camelCase")]
 struct File {
     roblox_blacklist: Vec<Blocked>,
+    /// Discord -> ROBLOX de quem passou pelo alistamento. E o vinculo mais
+    /// firme que o bot tem: o apelido a pessoa troca quando quer.
+    enlisted: BTreeMap<u64, u64>,
     dm_opt_out: Vec<u64>,
     tts_ignored: Vec<u64>,
 }
@@ -135,6 +140,23 @@ pub fn unblock(roblox_id: Option<u64>, username: &str) -> Result<Option<Blocked>
     let removed = file.roblox_blacklist.remove(i);
     save(&file)?;
     Ok(Some(removed))
+}
+
+// ------------------------------------------------------------------
+// Conta com que cada um se alistou
+// ------------------------------------------------------------------
+
+/// Guarda a conta verificada no alistamento. Falha de gravacao so vira log:
+/// o alistamento ja aconteceu.
+pub fn remember_enlisted(discord_id: u64, roblox_id: u64) {
+    let mut file = lock();
+    if file.enlisted.insert(discord_id, roblox_id) != Some(roblox_id) {
+        let _ = save(&file);
+    }
+}
+
+pub fn enlisted_roblox(discord_id: u64) -> Option<u64> {
+    lock().enlisted.get(&discord_id).copied()
 }
 
 // ------------------------------------------------------------------

@@ -23,6 +23,7 @@ mod paginate;
 mod promotion;
 mod random;
 mod regiment;
+mod regiment_guard;
 mod reply;
 mod repost;
 mod roblox_info;
@@ -198,6 +199,12 @@ async fn main() -> Result<(), Error> {
                 ) {
                     m.spawn_sweep(ctx.clone());
                     info!("moderacao de perfil ligada");
+                }
+
+                // Sem `blacklistRemoveRoleIds`, ninguem perde cargo pela blacklist.
+                if let Some(guard) = regiment_guard::init(&data_config, http.clone()) {
+                    guard.spawn_sweep(ctx.clone());
+                    info!("vigia do cargo do 12° pela blacklist ligada");
                 }
 
                 // Sem a secao (ou sem o quadro), o /alistar-se segue como antes.

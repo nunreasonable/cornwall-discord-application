@@ -14,6 +14,7 @@ pub async fn enlistuser(
     #[description = "Usuário a ser alistado"] user: serenity::User,
     #[description = "Username do ROBLOX do usuário"] roblox_username: String,
     #[description = "Adicionar cargo social?"] socialrole: Option<bool>,
+    #[description = "Quem recrutou o usuário (opcional)"] recrutador: Option<serenity::User>,
 ) -> Result<(), Error> {
     ctx.defer().await?;
 
@@ -32,6 +33,15 @@ pub async fn enlistuser(
     if let Some(denied) = staff::require_enlist_role(ctx).await {
         ctx.send(CreateReply::default().embed(denied)).await?;
         return Ok(());
+    }
+
+    if recrutador.as_ref().is_some_and(|r| r.id == user.id) {
+        return fail(
+            ctx,
+            "Recrutador inválido",
+            "O recrutador não pode ser o próprio usuário alistado. Escolha quem recrutou ou deixe vazio.",
+        )
+        .await;
     }
 
     let Ok(target) = guild_id.member(ctx, user.id).await else {
@@ -85,6 +95,11 @@ pub async fn enlistuser(
         Some(ctx.channel_id()),
     )
     .await;
+    crate::regiment::remember_enlisted(target.user.id.get(), check.user_id);
+
+    let recruiter = recrutador
+        .map(|r| format!("{} ({})", r.mention(), r.name))
+        .unwrap_or_default();
 
     let log = enlistment::log_embed(
         sctx,
@@ -98,7 +113,7 @@ pub async fn enlistuser(
             social_role,
             title: "12° Regiment - Recruit Log",
             description: "Registro de alistamento realizado com sucesso.",
-            extra_fields: vec![],
+            extra_fields: vec![("Quem recrutou?", recruiter)],
         },
     );
 
