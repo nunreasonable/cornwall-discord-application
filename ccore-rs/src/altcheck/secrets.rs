@@ -38,7 +38,8 @@ impl std::fmt::Debug for Secrets {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let set = |v: bool| if v { "<definida>" } else { "<ausente>" };
         f.debug_struct("Secrets")
-            .field("trello_board", &self.trello_board)
+            // O id do quadro tambem fica fora: o log vai pro Discord.
+            .field("trello_board", &set(self.trello_board.is_some()))
             .field("trello_auth", &set(self.trello_auth.is_some()))
             .field("trello_ttl", &self.trello_ttl)
             .field("bloxlink_key", &set(self.bloxlink_key.is_some()))
@@ -172,9 +173,14 @@ mod tests {
 
     #[test]
     fn debug_nao_mostra_segredo() {
-        let s = Secrets::from_lookup(|name| (name == BRAVE).then(|| "segredo-brave".to_owned()));
+        let s = Secrets::from_lookup(|name| match name {
+            BRAVE => Some("segredo-brave".to_owned()),
+            BOARD => Some("QuadroX1".to_owned()),
+            _ => None,
+        });
         let shown = format!("{s:?}");
         assert!(!shown.contains("segredo-brave"));
+        assert!(!shown.contains("QuadroX1"), "nem o id do quadro");
         assert!(shown.contains("<definida>"));
     }
 }
